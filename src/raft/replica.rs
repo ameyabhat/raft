@@ -18,6 +18,9 @@ use super::{
     timer::Timer,
     RaftError,
 };
+// Ok what do I actually need to do
+// lets flesh out the messages first, then stub out the orchestrator and simulator
+// then get some tests running in rust, and then come back and flesh out more functionality
 
 pub struct Replica<'a> {
     // values from the log up to this point have been committed (persisted)

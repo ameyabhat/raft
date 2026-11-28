@@ -22,6 +22,7 @@ pub enum InterruptEvent {
 }
 
 // This should probably feel "synchronous" - we shouldn't need to select over this
+// select here means read over a channel?
 pub enum ClientRequest {
 	Put(Key, Value),
 	Get(Key),
@@ -45,8 +46,7 @@ pub enum RaftReplicaClientResposne {
 
 // Replicas can send and receive these to and from each other
 pub enum ReplicaMessage {
-	Put(Key, Value)
-	Get(Key),
+
 	RequestVote(term, last_log_index, last_log_term)
 	Vote(term),
 	AppendEntry(term, leader_id, prev_log_index, prev_log_term, entries, leader_commit_index)

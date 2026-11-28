@@ -1,7 +1,7 @@
  ##  Timer + Orchestrator + Some refactoring
  
 ok here's the plan. We're going to
- 1. move the main event loop into the replica impl
+ 1. move the main event loop into the replica impl (??? prob not gonna do this)
  2. set this up to use channels to handle concurrent messages
      - There's going to be a timer channel, and two message channels, for send and receive
      - we select b/w them in the main event loop

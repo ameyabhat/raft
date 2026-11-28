@@ -19,11 +19,29 @@ struct Args {
     3. implement log replication - notes above.
     4. actually respect
 */
+
+/*
+ * What happens in the main fn ?
+ * Create a `Simulator`
+ * Create an Orchestrator on its own thread (Can this just run in the main thread?)
+ * Create N replicas - spawn each on its own thread. Have
+ *  - Each replica needs to be able to send to the Orchestrator
+ *  - Each replica also needs to be able to read from the Orchestrator
+ *  - this implies that the Orchestrator should have 2*n channels - a map from replica ID to sender, and the same map from replica ID to recv
+ *  - Each replica should have a receiver and a sender channel, to and from the Orchestrator
+ */
+
+impl Simulator {}
+
+impl Orchestrator {}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
 
-    let mut m = replica::new(&args.machine_id, &args.replica_ids).await;
+    // This is where the simulation is going to get configured / start / run
+
+    
 
     // computed by the orchestrator - needs to be passed into the replica
     let required_vote_threshold: u16 = ((m.colleagues.len() / 2) + 1).try_into().unwrap();
