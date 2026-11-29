@@ -1,5 +1,8 @@
 mod raft;
+mod storage;
 
 pub use raft::{
-    ClientMessage, Destination, EventIn, EventOut, Key, Node, ReplicaState, ServerMessage, Value,
+    ClientMessage, Data, Destination, EventIn, EventOut, Log, LogEntry, Node, ReplicaState,
+    ServerMessage,
 };
+pub use storage::{MemoryStorage, Storage};

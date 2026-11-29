@@ -25,31 +25,28 @@ What are the events out?
     - I don't know what this is about
 */
 
-use std::{matches, panic, todo, vec};
+use std::{collections::BTreeMap, todo};
 
-pub type Key = String;
-pub type Value = u32;
-pub type Entry = (Key, Value);
+pub type Data<K, V> = (K, V);
 
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub enum ReplicaState {
     Leader,
     Follower,
     Candidate,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Destination {
     All,
     To(u32),
 }
 
-#[derive(Debug)]
-pub enum ServerMessage {
+#[derive(Debug, Clone, PartialEq)]
+pub enum ServerMessage<K, V> {
     // term, candidateId, lastLogIndex, lastLogTerm
     RequestVote(u32, u32, u32, u32),
     /*
-
      term leader’s term
      leaderId so follower can redirect clients
      prevLogIndex index of log entry immediately preceding new ones
@@ -58,30 +55,31 @@ pub enum ServerMessage {
      may send more than one for efficiency)
      leaderCommit leader’s commitIndex
     */
-    AppendEntries(u32, u32, u32, u32, Vec<Entry>, u32),
+    AppendEntries(u32, u32, u32, u32, Vec<Data<K, V>>, u32),
 }
 
 #[derive(Debug)]
-pub enum ClientMessage {
-    Put(Key, Value),
-    Read(Key),
+pub enum ClientMessage<K, V> {
+    Put(K, V),
+    Read(K),
 }
 
-// enum CommitResponse {
-//     Ok,
-//     Fail,
-// }
+//  enum CommitResponse {
+//      Ok,
+//      Fail,
+//  }
 
 #[derive(Debug)]
-pub enum EventIn {
+pub enum EventIn<K, V> {
     Tick,
-    ServerMessage(ServerMessage),
-    ClientMessage(ClientMessage),
+    // Source server, message
+    ServerMessage(u32, ServerMessage<K, V>),
+    ClientMessage(ClientMessage<K, V>),
 }
 
-#[derive(Debug)]
-pub enum EventOut {
-    SendMessage(ServerMessage, Destination),
+#[derive(Debug, Clone, PartialEq)]
+pub enum EventOut<K, V> {
+    SendMessage(ServerMessage<K, V>, Destination),
     // CommitData,
     // CommitResponse(CommitResponse),
     // // Unclear about this one ^ Basically the way I expect this to work is that
@@ -90,16 +88,36 @@ pub enum EventOut {
 }
 
 #[derive(Debug)]
-pub struct Node {
+pub enum LogEntry<K, V> {
+    Data(Option<Data<K, V>>),
+    ConfChange,
+}
+
+#[derive(Debug)]
+pub struct Log<K, V> {
+    // Term, log entry
+    pub log: Vec<(u32, LogEntry<K, V>)>,
+    pub commit_index: u32,
+    pub applied_index: u32,
+}
+
+#[derive(Debug)]
+pub struct Node<K, V> {
     pub id: u32,
     pub state: ReplicaState,
     pub current_term: u32,
     pub peers: Vec<u32>,
     pub election_timeout: u32,
     pub timeout_remaining: u32,
-    // idk what this type is supposed to be
-    // Does the node need to have a notion of replica IDs? Like does this node need to know who the leader is?
+    // Map from term to machine that this replica voted for
+    pub voting_history: BTreeMap<u32, u32>,
+    pub log: Log<K, V>,
 
+    // These only exist if we're in a leader state - I might move them into the replica state.
+    // match from replica id to next log entry to send
+    pub next_index: Option<BTreeMap<u32, u32>>,
+    // for each server, index of highest log entry known to be replicated on server (initialized to 0, increases monotonically)
+    pub match_index: Option<BTreeMap<u32, u32>>,
     /*
     What does a node have?
     - Leader election
@@ -130,43 +148,86 @@ pub struct Node {
     */
 }
 
-impl Node {
-    pub fn next(&mut self, e: EventIn) -> Vec<EventOut> {
-        match e {
-            EventIn::Tick => self.tick(e),
-            EventIn::ServerMessage(server_message) => todo!(),
-            EventIn::ClientMessage(client_message) => todo!(),
+impl<K, V> Node<K, V> {
+    pub fn new(id: u32, peers: Vec<u32>, election_timeout: u32) -> Self {
+        Node {
+            id,
+            state: ReplicaState::Follower,
+            current_term: 0,
+            peers,
+            election_timeout,
+            timeout_remaining: election_timeout,
+            voting_history: BTreeMap::new(),
+            log: Log {
+                log: Vec::new(),
+                commit_index: 0,
+                applied_index: 0,
+            },
+            next_index: None,
+            match_index: None,
         }
-
-        vec![]
     }
 
-    fn tick(&mut self, t: EventIn) {
+    pub fn next(&mut self, e: EventIn<K, V>) -> Vec<EventOut<K, V>> {
+        match (self.state, e) {
+            (ReplicaState::Follower, EventIn::Tick) => self.follower_tick(),
+            (ReplicaState::Leader, EventIn::Tick) => todo!(),
+            (ReplicaState::Candidate, EventIn::Tick) => todo!(),
+            (ReplicaState::Leader, EventIn::ServerMessage(sender_id, server_message)) => todo!(),
+            (ReplicaState::Follower, EventIn::ServerMessage(sender_id, server_message)) => todo!(),
+            (ReplicaState::Candidate, EventIn::ServerMessage(sender_id, server_message)) => todo!(),
+            (ReplicaState::Leader, EventIn::ClientMessage(client_message)) => todo!(),
+            (ReplicaState::Follower, EventIn::ClientMessage(client_message)) => todo!(),
+            (ReplicaState::Candidate, EventIn::ClientMessage(client_message)) => todo!(),
+        }
+    }
+
+    fn follower_tick(&mut self) -> Vec<EventOut<K, V>> {
         // This will eventually trigger a leader election!
         // Good design gets you things for free
-        if !matches!(t, EventIn::Tick) {
-            panic!("Expected a Tick, but received a {:?}", t)
-        }
+        self.timeout_remaining -= 1;
 
-        self.timeout_remaining -= 1
+        if self.timeout_remaining == 0 {
+            self.current_term += 1;
+            self.voting_history.insert(self.current_term, self.id);
+            self.state = ReplicaState::Candidate;
+            vec![EventOut::SendMessage(
+                ServerMessage::RequestVote(self.current_term, self.id, 0, 0),
+                Destination::All,
+            )]
+        } else {
+            vec![]
+        }
+    }
+
+    fn server_message_follower(
+        &mut self,
+        server_message: ServerMessage<K, V>,
+    ) -> Vec<EventOut<K, V>> {
+        todo!()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::raft::ReplicaState::Leader;
     use std::vec;
 
     #[test]
     fn test_tick() {
-        let mut n: Node = Node {
+        let mut n: Node<String, u32> = Node {
             id: 0,
-            state: Leader,
+            state: ReplicaState::Follower,
             current_term: 0,
             peers: vec![],
             election_timeout: 15,
             timeout_remaining: 10,
+            voting_history: BTreeMap::new(),
+            log: Log {
+                log: Vec::new(),
+                commit_index: 0,
+                applied_index: 0,
+            },
         };
 
         assert!(n.timeout_remaining == 10);

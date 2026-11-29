@@ -1,0 +1,50 @@
+{
+	"name": "leader-election-1",
+	"nodes": [
+		{
+			"id": 1,
+			"election_timeout": 5
+		},
+		{
+			"id": 2,
+			"election_timeout": 6
+		},
+		{
+			"id": 3,
+			"election_timeout": 7
+		}
+	],
+	"step": 7,
+	"state_assertions": [
+		{
+			"id": 1,
+			"vote_history": [
+				[
+					0,
+					1
+				]
+			],
+			"state": "leader"
+		},
+		{
+			"id": 2,
+			"vote_history": [
+				[
+					0,
+					1
+				]
+			],
+			"state": "follower"
+		},
+		{
+			"id": 3,
+			"vote_history": [
+				[
+					0,
+					1
+				]
+			],
+			"state": "follower"
+		}
+	]
+}
