@@ -30,148 +30,8 @@ use std::{
     todo,
 };
 
-pub type Data<K, V> = (K, V);
-
-#[allow(dead_code)] // not wired up yet
-#[derive(Debug, Clone)]
-pub struct Leader {
-    // map from replica id to next log entry to send
-    next_index: BTreeMap<u32, u32>,
-    // for each server, index of highest log entry known to be replicated on server (initialized to 0, increases monotonically)
-    match_index: BTreeMap<u32, u32>,
-    heartbeat_timeout_remaining: u32,
-}
-
-type Transition<K, V> = (Option<ReplicaState>, Vec<EventOut<K, V>>);
-trait RaftState<K, V> {
-    fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V>;
-}
-#[derive(Debug, Clone)]
-pub struct Follower {
-    election_timeout_remaining: u32,
-}
-
-impl<K, V> RaftState<K, V> for Follower {
-    fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
-        self.election_timeout_remaining -= 1;
-
-        if self.election_timeout_remaining == 0 {
-            core.current_term += 1;
-            core.voting_history.insert(core.current_term, core.id);
-            (
-                Some(ReplicaState::candidate(core.election_timeout)),
-                vec![EventOut::SendMessage(
-                    ServerMessage::RequestVote(core.current_term, core.id, 0, 0),
-                    Destination::All,
-                )],
-            )
-        } else {
-            (None, vec![])
-        }
-    }
-}
-
-impl<K, V> RaftState<K, V> for Leader {
-    fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
-        todo!()
-    }
-}
-
-impl<K, V> RaftState<K, V> for Candidate {
-    fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
-        todo!()
-    }
-}
-
-#[allow(dead_code)] // not wired up yet
-#[derive(Debug, Clone)]
-pub struct Candidate {
-    election_timeout_remaining: u32,
-}
-
-#[derive(Debug, Clone)]
-pub enum ReplicaState {
-    Leader(Leader),
-    Follower(Follower),
-    Candidate(Candidate),
-}
-
-impl ReplicaState {
-    pub fn follower(election_timeout: u32) -> Self {
-        ReplicaState::Follower(Follower {
-            election_timeout_remaining: election_timeout,
-        })
-    }
-
-    pub fn candidate(election_timeout: u32) -> Self {
-        ReplicaState::Candidate(Candidate {
-            election_timeout_remaining: election_timeout,
-        })
-    }
-
-    pub fn leader() -> Self {
-        todo!()
-    }
-
-    fn role<K, V>(&mut self) -> &mut dyn RaftState<K, V> {
-        match self {
-            ReplicaState::Leader(leader) => leader,
-            ReplicaState::Follower(follower) => follower,
-            ReplicaState::Candidate(candidate) => candidate,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Destination {
-    All,
-    To(u32),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum ServerMessage<K, V> {
-    // term, candidateId, lastLogIndex, lastLogTerm
-    RequestVote(u32, u32, u32, u32),
-    /*
-     term leader’s term
-     leaderId so follower can redirect clients
-     prevLogIndex index of log entry immediately preceding new ones
-     prevLogTerm term of prevLogIndex entry
-     entries[] log entries to store (empty for heartbeat;
-     may send more than one for efficiency)
-     leaderCommit leader’s commitIndex
-    */
-    AppendEntries(u32, u32, u32, u32, Vec<Data<K, V>>, u32),
-}
-
-#[derive(Debug)]
-pub enum ClientMessage<K, V> {
-    Put(K, V),
-    Read(K),
-}
-
-//  enum CommitResponse {
-//      Ok,
-//      Fail,
-//  }
-
-#[derive(Debug)]
-pub enum EventIn<K, V> {
-    Tick,
-    // Source server, message
-    ServerMessage(u32, ServerMessage<K, V>),
-    ClientMessage(ClientMessage<K, V>),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum EventOut<K, V> {
-    SendMessage(ServerMessage<K, V>, Destination),
-    // CommitData,
-    // CommitResponse(CommitResponse),
-    // // Unclear about this one ^ Basically the way I expect this to work is that
-    // // when you're ready to commit an value, you'll commit to your own disk and get an ack before you add it to the log
-    // We're going to deal with this later ^
-}
+use crate::messages::{Data, EventIn, EventOut};
+use crate::state::ReplicaState;
 
 #[derive(Debug)]
 pub enum LogEntry<K, V> {
@@ -276,19 +136,12 @@ impl<K, V> Node<K, V> {
 
         actions
     }
-
-    #[allow(dead_code)] // not wired up yet
-    fn server_message_follower(
-        &mut self,
-        _server_message: ServerMessage<K, V>,
-    ) -> Vec<EventOut<K, V>> {
-        todo!()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Follower;
     use std::vec;
 
     #[test]

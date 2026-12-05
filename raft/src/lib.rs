@@ -1,8 +1,7 @@
+mod messages;
 mod raft;
-mod storage;
+mod state;
 
-pub use raft::{
-    ClientMessage, Data, Destination, EventIn, EventOut, Log, LogEntry, Node, ReplicaState,
-    ServerMessage,
-};
-pub use storage::{MemoryStorage, Storage};
+pub use messages::{ClientMessage, Data, Destination, EventIn, EventOut, ServerMessage};
+pub use raft::{Log, LogEntry, Node};
+pub use state::ReplicaState;
