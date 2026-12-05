@@ -32,6 +32,7 @@ use std::{
 
 pub type Data<K, V> = (K, V);
 
+#[allow(dead_code)] // not wired up yet
 #[derive(Debug, Clone)]
 pub struct Leader {
     // map from replica id to next log entry to send
@@ -41,11 +42,48 @@ pub struct Leader {
     heartbeat_timeout_remaining: u32,
 }
 
+type Transition<K, V> = (Option<ReplicaState>, Vec<EventOut<K, V>>);
+trait RaftState<K, V> {
+    fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V>;
+}
 #[derive(Debug, Clone)]
 pub struct Follower {
     election_timeout_remaining: u32,
 }
 
+impl<K, V> RaftState<K, V> for Follower {
+    fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
+        self.election_timeout_remaining -= 1;
+
+        if self.election_timeout_remaining == 0 {
+            core.current_term += 1;
+            core.voting_history.insert(core.current_term, core.id);
+            (
+                Some(ReplicaState::candidate(core.election_timeout)),
+                vec![EventOut::SendMessage(
+                    ServerMessage::RequestVote(core.current_term, core.id, 0, 0),
+                    Destination::All,
+                )],
+            )
+        } else {
+            (None, vec![])
+        }
+    }
+}
+
+impl<K, V> RaftState<K, V> for Leader {
+    fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
+        todo!()
+    }
+}
+
+impl<K, V> RaftState<K, V> for Candidate {
+    fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
+        todo!()
+    }
+}
+
+#[allow(dead_code)] // not wired up yet
 #[derive(Debug, Clone)]
 pub struct Candidate {
     election_timeout_remaining: u32,
@@ -73,6 +111,14 @@ impl ReplicaState {
 
     pub fn leader() -> Self {
         todo!()
+    }
+
+    fn role<K, V>(&mut self) -> &mut dyn RaftState<K, V> {
+        match self {
+            ReplicaState::Leader(leader) => leader,
+            ReplicaState::Follower(follower) => follower,
+            ReplicaState::Candidate(candidate) => candidate,
+        }
     }
 }
 
@@ -142,9 +188,8 @@ pub struct Log<K, V> {
 }
 
 #[derive(Debug)]
-pub struct Node<K, V> {
+pub struct Core<K, V> {
     pub id: u32,
-    pub state: ReplicaState,
     pub current_term: u32,
     pub peers: Vec<u32>,
 
@@ -157,6 +202,12 @@ pub struct Node<K, V> {
     pub voted_for_history: BTreeMap<u32, HashSet<u32>>,
 
     pub log: Log<K, V>,
+}
+
+#[derive(Debug)]
+pub struct Node<K, V> {
+    pub state: ReplicaState,
+    pub core: Core<K, V>,
     // These only exist if we're in a leader state - I might move them into the replica state.
 
     /*
@@ -191,9 +242,8 @@ pub struct Node<K, V> {
 
 impl<K, V> Node<K, V> {
     pub fn new(id: u32, peers: Vec<u32>, election_timeout: u32, heartbeat_timeout: u32) -> Self {
-        Node {
+        let core: Core<K, V> = Core {
             id,
-            state: ReplicaState::follower(election_timeout),
             current_term: 0,
             peers,
             election_timeout,
@@ -205,50 +255,32 @@ impl<K, V> Node<K, V> {
                 commit_index: 0,
                 applied_index: 0,
             },
+        };
+
+        Node {
+            state: ReplicaState::follower(election_timeout),
+            core,
         }
     }
 
     pub fn next(&mut self, e: EventIn<K, V>) -> Vec<EventOut<K, V>> {
-        match (&mut self.state, e) {
-            (ReplicaState::Follower(state), EventIn::Tick) => self.follower_tick(),
-            (ReplicaState::Leader(state), EventIn::Tick) => todo!(),
-            (ReplicaState::Candidate(state), EventIn::Tick) => todo!(),
-            (ReplicaState::Leader(state), EventIn::ServerMessage(sender_id, server_message)) => {
-                todo!()
-            }
-            (ReplicaState::Follower(state), EventIn::ServerMessage(sender_id, server_message)) => {
-                todo!()
-            }
-            (ReplicaState::Candidate(state), EventIn::ServerMessage(sender_id, server_message)) => {
-                todo!()
-            }
-            (ReplicaState::Leader(state), EventIn::ClientMessage(client_message)) => todo!(),
-            (ReplicaState::Follower(state), EventIn::ClientMessage(client_message)) => todo!(),
-            (ReplicaState::Candidate(state), EventIn::ClientMessage(client_message)) => todo!(),
+        let (next_state, actions) = match e {
+            EventIn::Tick => self.state.role().tick(&mut self.core),
+            EventIn::ServerMessage(_source_id, _server_message) => todo!(),
+            EventIn::ClientMessage(_client_message) => todo!(),
+        };
+
+        if let Some(state) = next_state {
+            self.state = state
         }
+
+        actions
     }
 
-    fn follower_tick(&mut self, f: &mut Follower) -> Vec<EventOut<K, V>> {
-        // This will eventually trigger a leader election!
-        // Good design gets you things for free
-        f.election_timeout_remaining -= 1;
-
-        if f.election_timeout_remaining == 0 {
-            self.current_term += 1;
-            self.voting_history.insert(self.current_term, self.id);
-            self.state = ReplicaState::candidate(self.election_timeout);
-            vec![EventOut::SendMessage(
-                ServerMessage::RequestVote(self.current_term, self.id, 0, 0),
-                Destination::All,
-            )]
-        } else {
-            vec![]
-        }
-    }
-
+    #[allow(dead_code)] // not wired up yet
     fn server_message_follower(
         &mut self,
-        server_message: ServerMessage<K, V>,
+        _server_message: ServerMessage<K, V>,
     ) -> Vec<EventOut<K, V>> {
         todo!()
     }
@@ -261,23 +293,15 @@ mod tests {
 
     #[test]
     fn test_tick() {
-        let mut n: Node<String, u32> = Node {
-            id: 0,
-            state: ReplicaState::Follower,
-            current_term: 0,
-            peers: vec![],
-            election_timeout: 15,
-            timeout_remaining: 10,
-            voting_history: BTreeMap::new(),
-            log: Log {
-                log: Vec::new(),
-                commit_index: 0,
-                applied_index: 0,
-            },
-        };
+        let mut n: Node<String, u32> = Node::new(0, vec![], 15, 1);
+        n.state = ReplicaState::follower(10);
 
-        assert!(n.timeout_remaining == 10);
         n.next(EventIn::Tick);
-        assert!(n.timeout_remaining == 9);
+        assert!(matches!(
+            n.state,
+            ReplicaState::Follower(Follower {
+                election_timeout_remaining: 9
+            })
+        ));
     }
 }

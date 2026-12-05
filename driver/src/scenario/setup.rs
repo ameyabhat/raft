@@ -8,6 +8,7 @@ use serde::Deserialize;
 pub struct NodeSetup {
     pub id: u32,
     pub election_timeout: u32,
+    pub heartbeat_timeout: u32,
 }
 
 impl NodeSetup {
@@ -18,6 +19,11 @@ impl NodeSetup {
             .copied()
             .filter(|&id| id != self.id)
             .collect();
-        Node::new(self.id, peers, self.election_timeout)
+        Node::new(
+            self.id,
+            peers,
+            self.election_timeout,
+            self.heartbeat_timeout,
+        )
     }
 }

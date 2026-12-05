@@ -3,15 +3,18 @@
 	"nodes": [
 		{
 			"id": 1,
-			"election_timeout": 5
+			"election_timeout": 5,
+			"heartbeat_timeout": 1
 		},
 		{
 			"id": 2,
-			"election_timeout": 6
+			"election_timeout": 6,
+			"heartbeat_timeout": 1
 		},
 		{
 			"id": 3,
-			"election_timeout": 7
+			"election_timeout": 7,
+			"heartbeat_timeout": 1
 		}
 	],
 	"step": 7,

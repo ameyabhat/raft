@@ -52,8 +52,8 @@ fn check_vote_history(_node: &Node, _expected: &[(u32, u32)]) -> Option<String> 
 
 fn state_name(state: &ReplicaState) -> &'static str {
     match state {
-        ReplicaState::Leader => "leader",
-        ReplicaState::Follower => "follower",
-        ReplicaState::Candidate => "candidate",
+        ReplicaState::Leader(_) => "leader",
+        ReplicaState::Follower(_) => "follower",
+        ReplicaState::Candidate(_) => "candidate",
     }
 }

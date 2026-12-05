@@ -24,7 +24,7 @@ pub struct Driver {
 impl Driver {
     pub fn new(nodes: Vec<Node>) -> Self {
         Driver {
-            nodes: nodes.into_iter().map(|n| (n.id, n)).collect(),
+            nodes: nodes.into_iter().map(|n| (n.core.id, n)).collect(),
             in_flight: Vec::new(),
         }
     }
