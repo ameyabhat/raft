@@ -25,15 +25,55 @@ What are the events out?
     - I don't know what this is about
 */
 
-use std::{collections::BTreeMap, todo};
+use std::{
+    collections::{BTreeMap, HashSet},
+    todo,
+};
 
 pub type Data<K, V> = (K, V);
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Clone)]
+pub struct Leader {
+    // map from replica id to next log entry to send
+    next_index: BTreeMap<u32, u32>,
+    // for each server, index of highest log entry known to be replicated on server (initialized to 0, increases monotonically)
+    match_index: BTreeMap<u32, u32>,
+    heartbeat_timeout_remaining: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Follower {
+    election_timeout_remaining: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Candidate {
+    election_timeout_remaining: u32,
+}
+
+#[derive(Debug, Clone)]
 pub enum ReplicaState {
-    Leader,
-    Follower,
-    Candidate,
+    Leader(Leader),
+    Follower(Follower),
+    Candidate(Candidate),
+}
+
+impl ReplicaState {
+    pub fn follower(election_timeout: u32) -> Self {
+        ReplicaState::Follower(Follower {
+            election_timeout_remaining: election_timeout,
+        })
+    }
+
+    pub fn candidate(election_timeout: u32) -> Self {
+        ReplicaState::Candidate(Candidate {
+            election_timeout_remaining: election_timeout,
+        })
+    }
+
+    pub fn leader() -> Self {
+        todo!()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,17 +147,18 @@ pub struct Node<K, V> {
     pub state: ReplicaState,
     pub current_term: u32,
     pub peers: Vec<u32>,
+
+    pub heartbeat_timeout: u32,
     pub election_timeout: u32,
-    pub timeout_remaining: u32,
+
     // Map from term to machine that this replica voted for
     pub voting_history: BTreeMap<u32, u32>,
-    pub log: Log<K, V>,
+    // Map from term to machine that this replica voted for
+    pub voted_for_history: BTreeMap<u32, HashSet<u32>>,
 
+    pub log: Log<K, V>,
     // These only exist if we're in a leader state - I might move them into the replica state.
-    // match from replica id to next log entry to send
-    pub next_index: Option<BTreeMap<u32, u32>>,
-    // for each server, index of highest log entry known to be replicated on server (initialized to 0, increases monotonically)
-    pub match_index: Option<BTreeMap<u32, u32>>,
+
     /*
     What does a node have?
     - Leader election
@@ -149,48 +190,53 @@ pub struct Node<K, V> {
 }
 
 impl<K, V> Node<K, V> {
-    pub fn new(id: u32, peers: Vec<u32>, election_timeout: u32) -> Self {
+    pub fn new(id: u32, peers: Vec<u32>, election_timeout: u32, heartbeat_timeout: u32) -> Self {
         Node {
             id,
-            state: ReplicaState::Follower,
+            state: ReplicaState::follower(election_timeout),
             current_term: 0,
             peers,
             election_timeout,
-            timeout_remaining: election_timeout,
+            heartbeat_timeout,
             voting_history: BTreeMap::new(),
+            voted_for_history: BTreeMap::new(),
             log: Log {
                 log: Vec::new(),
                 commit_index: 0,
                 applied_index: 0,
             },
-            next_index: None,
-            match_index: None,
         }
     }
 
     pub fn next(&mut self, e: EventIn<K, V>) -> Vec<EventOut<K, V>> {
-        match (self.state, e) {
-            (ReplicaState::Follower, EventIn::Tick) => self.follower_tick(),
-            (ReplicaState::Leader, EventIn::Tick) => todo!(),
-            (ReplicaState::Candidate, EventIn::Tick) => todo!(),
-            (ReplicaState::Leader, EventIn::ServerMessage(sender_id, server_message)) => todo!(),
-            (ReplicaState::Follower, EventIn::ServerMessage(sender_id, server_message)) => todo!(),
-            (ReplicaState::Candidate, EventIn::ServerMessage(sender_id, server_message)) => todo!(),
-            (ReplicaState::Leader, EventIn::ClientMessage(client_message)) => todo!(),
-            (ReplicaState::Follower, EventIn::ClientMessage(client_message)) => todo!(),
-            (ReplicaState::Candidate, EventIn::ClientMessage(client_message)) => todo!(),
+        match (&mut self.state, e) {
+            (ReplicaState::Follower(state), EventIn::Tick) => self.follower_tick(),
+            (ReplicaState::Leader(state), EventIn::Tick) => todo!(),
+            (ReplicaState::Candidate(state), EventIn::Tick) => todo!(),
+            (ReplicaState::Leader(state), EventIn::ServerMessage(sender_id, server_message)) => {
+                todo!()
+            }
+            (ReplicaState::Follower(state), EventIn::ServerMessage(sender_id, server_message)) => {
+                todo!()
+            }
+            (ReplicaState::Candidate(state), EventIn::ServerMessage(sender_id, server_message)) => {
+                todo!()
+            }
+            (ReplicaState::Leader(state), EventIn::ClientMessage(client_message)) => todo!(),
+            (ReplicaState::Follower(state), EventIn::ClientMessage(client_message)) => todo!(),
+            (ReplicaState::Candidate(state), EventIn::ClientMessage(client_message)) => todo!(),
         }
     }
 
-    fn follower_tick(&mut self) -> Vec<EventOut<K, V>> {
+    fn follower_tick(&mut self, f: &mut Follower) -> Vec<EventOut<K, V>> {
         // This will eventually trigger a leader election!
         // Good design gets you things for free
-        self.timeout_remaining -= 1;
+        f.election_timeout_remaining -= 1;
 
-        if self.timeout_remaining == 0 {
+        if f.election_timeout_remaining == 0 {
             self.current_term += 1;
             self.voting_history.insert(self.current_term, self.id);
-            self.state = ReplicaState::Candidate;
+            self.state = ReplicaState::candidate(self.election_timeout);
             vec![EventOut::SendMessage(
                 ServerMessage::RequestVote(self.current_term, self.id, 0, 0),
                 Destination::All,
