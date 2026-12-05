@@ -30,14 +30,8 @@ use std::{
     todo,
 };
 
-use crate::messages::{Data, EventIn, EventOut};
+use crate::messages::{EventIn, EventOut, LogEntry, ServerMessage};
 use crate::state::ReplicaState;
-
-#[derive(Debug)]
-pub enum LogEntry<K, V> {
-    Data(Option<Data<K, V>>),
-    ConfChange,
-}
 
 #[derive(Debug)]
 pub struct Log<K, V> {
@@ -47,20 +41,35 @@ pub struct Log<K, V> {
     pub applied_index: u32,
 }
 
+impl<K, V> Log<K, V> {
+    // log is 1 indexed, so that an empty log has index position 0
+    // | x | y | z |
+    // ^ That's position 0
+    // | x | y | z |
+    //     ^ That's position 1
+    // |
+    // ^ That's position 0
+    // last log index, last log term
+    pub fn last_log_info(&self) -> (u32, u32) {
+        match self.log.last() {
+            Some((term, _)) => (self.log.len() as u32, *term),
+            None => (0, 0),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Core<K, V> {
     pub id: u32,
     pub current_term: u32,
     pub peers: Vec<u32>,
-
     pub heartbeat_timeout: u32,
     pub election_timeout: u32,
-
     // Map from term to machine that this replica voted for
     pub voting_history: BTreeMap<u32, u32>,
-    // Map from term to machine that this replica voted for
+    // Map from term to machines that have voted for this machine in that term
+    // This could probably go inside the candidate state, and be just a hashset, but I minorly like having the history to inspect here
     pub voted_for_history: BTreeMap<u32, HashSet<u32>>,
-
     pub log: Log<K, V>,
 }
 
@@ -126,7 +135,33 @@ impl<K, V> Node<K, V> {
     pub fn next(&mut self, e: EventIn<K, V>) -> Vec<EventOut<K, V>> {
         let (next_state, actions) = match e {
             EventIn::Tick => self.state.role().tick(&mut self.core),
-            EventIn::ServerMessage(_source_id, _server_message) => todo!(),
+            EventIn::ServerMessage(source_id, server_message) => match server_message {
+                ServerMessage::RequestVote {
+                    term,
+                    candidate_id,
+                    last_log_index,
+                    last_log_term,
+                } => self.state.role().handle_request_vote(
+                    &mut self.core,
+                    source_id,
+                    term,
+                    candidate_id,
+                    last_log_index,
+                    last_log_term,
+                ),
+                ServerMessage::RequestVoteReply { term, vote_granted } => self
+                    .state
+                    .role()
+                    .handle_request_vote_reply(&mut self.core, source_id, term, vote_granted),
+                ServerMessage::AppendEntries {
+                    term,
+                    leader_id,
+                    prev_log_index,
+                    prev_log_term,
+                    entries,
+                    leader_commit,
+                } => todo!(),
+            },
             EventIn::ClientMessage(_client_message) => todo!(),
         };
 

@@ -7,9 +7,26 @@ pub enum Destination {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum LogEntry<K, V> {
+    Data(Option<Data<K, V>>),
+    ConfChange,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum ServerMessage<K, V> {
     // term, candidateId, lastLogIndex, lastLogTerm
-    RequestVote(u32, u32, u32, u32),
+    RequestVote {
+        term: u32,
+        candidate_id: u32,
+        last_log_index: u32,
+        last_log_term: u32,
+    },
+
+    // term, vote granted
+    RequestVoteReply {
+        term: u32,
+        vote_granted: bool,
+    },
     /*
      term leader’s term
      leaderId so follower can redirect clients
@@ -19,7 +36,14 @@ pub enum ServerMessage<K, V> {
      may send more than one for efficiency)
      leaderCommit leader’s commitIndex
     */
-    AppendEntries(u32, u32, u32, u32, Vec<Data<K, V>>, u32),
+    AppendEntries {
+        term: u32,
+        leader_id: u32,
+        prev_log_index: u32,
+        prev_log_term: u32,
+        entries: Vec<(u32, LogEntry<K, V>)>,
+        leader_commit: u32,
+    },
 }
 
 #[derive(Debug)]

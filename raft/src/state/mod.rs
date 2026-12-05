@@ -12,6 +12,22 @@ use crate::raft::Core;
 pub(crate) type Transition<K, V> = (Option<ReplicaState>, Vec<EventOut<K, V>>);
 pub(crate) trait RaftState<K, V> {
     fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V>;
+    fn handle_request_vote(
+        &mut self,
+        core: &mut Core<K, V>,
+        source_id: u32,
+        term: u32,
+        candidate_id: u32,
+        last_log_index: u32,
+        last_log_term: u32,
+    ) -> Transition<K, V>;
+    fn handle_request_vote_reply(
+        &mut self,
+        core: &mut Core<K, V>,
+        source_id: u32,
+        term: u32,
+        vote_granted: bool,
+    ) -> Transition<K, V>;
 }
 
 #[derive(Debug, Clone)]
