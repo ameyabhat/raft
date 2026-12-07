@@ -2,6 +2,8 @@ mod candidate;
 mod follower;
 mod leader;
 
+use std::collections::BTreeMap;
+
 pub use candidate::Candidate;
 pub use follower::Follower;
 pub use leader::Leader;
@@ -41,6 +43,14 @@ impl ReplicaState {
     pub fn follower(election_timeout: u32) -> Self {
         ReplicaState::Follower(Follower {
             election_timeout_remaining: election_timeout,
+            leader_id: None,
+        })
+    }
+
+    pub fn follower_with_leader(election_timeout: u32, leader: Option<u32>) -> Self {
+        ReplicaState::Follower(Follower {
+            election_timeout_remaining: election_timeout,
+            leader_id: leader,
         })
     }
 
@@ -50,8 +60,12 @@ impl ReplicaState {
         })
     }
 
-    pub fn leader() -> Self {
-        todo!()
+    pub fn leader(heartbeat_timeout: u32) -> Self {
+        ReplicaState::Leader(Leader {
+            heartbeat_timeout_remaining: heartbeat_timeout,
+            next_index: BTreeMap::new(),
+            match_index: BTreeMap::new(),
+        })
     }
 
     pub(crate) fn role<K, V>(&mut self) -> &mut dyn RaftState<K, V> {

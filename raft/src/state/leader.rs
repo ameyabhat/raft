@@ -27,7 +27,7 @@ impl<K, V> RaftState<K, V> for Leader {
         last_log_index: u32,
         last_log_term: u32,
     ) -> Transition<K, V> {
-        todo!()
+        core.construct_vote(false, source_id)
     }
 
     fn handle_request_vote_reply(
@@ -37,6 +37,6 @@ impl<K, V> RaftState<K, V> for Leader {
         term: u32,
         vote_granted: bool,
     ) -> Transition<K, V> {
-        todo!()
+        (None, vec![])
     }
 }

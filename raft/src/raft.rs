@@ -30,8 +30,11 @@ use std::{
     todo,
 };
 
-use crate::messages::{EventIn, EventOut, LogEntry, ServerMessage};
-use crate::state::ReplicaState;
+use crate::{
+    messages::{EventIn, EventOut, LogEntry, ServerMessage},
+    state::Transition,
+};
+use crate::{state::ReplicaState, Destination};
 
 #[derive(Debug)]
 pub struct Log<K, V> {
@@ -81,6 +84,60 @@ impl<K, V> Core<K, V> {
 
     pub fn vote_for(&mut self, term: u32, replica_id: u32) -> Option<u32> {
         self.voting_history.insert(term, replica_id)
+    }
+
+    pub fn vote_from(&mut self, term: u32, replica_id: u32) {
+        self.votes_from_history
+            .entry(term)
+            .or_default()
+            .insert(replica_id);
+    }
+
+    pub fn sufficient_votes(&mut self, term: u32) -> bool {
+        let ballot_box = self.votes_from_history.entry(term).or_default();
+
+        let votes_in_term = ballot_box.len();
+        let required_for_quorum = (self.peers.len() / 2) + 1;
+
+        votes_in_term > required_for_quorum
+    }
+
+    pub fn construct_vote(&mut self, should_vote: bool, to: u32) -> Transition<K, V> {
+        (
+            // No state change required b/c I'm in follower mode anyway
+            None,
+            vec![EventOut::SendMessage(
+                ServerMessage::RequestVoteReply {
+                    term: self.current_term,
+                    vote_granted: should_vote,
+                },
+                Destination::To(to),
+            )],
+        )
+    }
+
+    pub fn start_election(&mut self) -> Transition<K, V> {
+        self.current_term += 1;
+        // I've voted in this term
+        self.voting_history.insert(self.current_term, self.id);
+
+        // I've voted for myself
+        self.vote_from(self.current_term, self.id);
+
+        let (last_log_index, last_log_term) = self.log.last_log_info();
+
+        (
+            Some(ReplicaState::candidate(self.election_timeout)),
+            vec![EventOut::SendMessage(
+                ServerMessage::RequestVote {
+                    term: self.current_term,
+                    candidate_id: self.id,
+                    last_log_index,
+                    last_log_term,
+                },
+                Destination::All,
+            )],
+        )
     }
 }
 
@@ -150,10 +207,20 @@ impl<K, V> Node<K, V> {
                 if server_message.term() > self.core.current_term {
                     // we need to convert to follower state in this case
                     self.core.current_term = server_message.term();
-                    if !matches!(self.state, ReplicaState::Follower(_)) {
-                        self.state = ReplicaState::Follower(crate::state::Follower {
-                            election_timeout_remaining: self.core.election_timeout,
-                        })
+
+                    match &self.state {
+                        ReplicaState::Leader(_) | ReplicaState::Candidate(_) => {
+                            self.state = ReplicaState::follower_with_leader(
+                                self.core.election_timeout,
+                                server_message.leader(),
+                            );
+                        }
+                        ReplicaState::Follower(follower) => {
+                            self.state = ReplicaState::follower_with_leader(
+                                follower.election_timeout_remaining,
+                                server_message.leader(),
+                            );
+                        }
                     }
                 }
 
@@ -211,7 +278,8 @@ mod tests {
         assert!(matches!(
             n.state,
             ReplicaState::Follower(Follower {
-                election_timeout_remaining: 9
+                election_timeout_remaining: 9,
+                leader_id: None
             })
         ));
     }

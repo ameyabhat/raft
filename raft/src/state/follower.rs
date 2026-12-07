@@ -1,11 +1,12 @@
-use super::{RaftState, ReplicaState, Transition};
-use crate::messages::{Destination, EventOut, ServerMessage};
+use super::{RaftState, Transition};
+use crate::messages::{Destination, ServerMessage};
 use crate::raft::Core;
 use crate::EventOut::SendMessage;
 
 #[derive(Debug, Clone)]
 pub struct Follower {
     pub(crate) election_timeout_remaining: u32,
+    pub(crate) leader_id: Option<u32>,
 }
 
 impl<K, V> RaftState<K, V> for Follower {
@@ -13,28 +14,7 @@ impl<K, V> RaftState<K, V> for Follower {
         self.election_timeout_remaining -= 1;
 
         if self.election_timeout_remaining == 0 {
-            core.current_term += 1;
-            core.voting_history.insert(core.current_term, core.id);
-
-            core.votes_from_history
-                .entry(core.current_term)
-                .or_default()
-                .insert(core.id);
-
-            let (last_log_index, last_log_term) = core.log.last_log_info();
-
-            (
-                Some(ReplicaState::candidate(core.election_timeout)),
-                vec![EventOut::SendMessage(
-                    ServerMessage::RequestVote {
-                        term: core.current_term,
-                        candidate_id: core.id,
-                        last_log_index,
-                        last_log_term,
-                    },
-                    Destination::All,
-                )],
-            )
+            core.start_election()
         } else {
             (None, vec![])
         }
@@ -54,29 +34,15 @@ impl<K, V> RaftState<K, V> for Follower {
         }
         // if follower hasn't already voted for someone,
         //  and if the last log index and last log term is at least as long as the request we've received
-        let current_term = core.current_term;
-        let construct_vote = |should_vote: bool| {
-            (
-                // No state change required b/c I'm in follower mode anyway
-                None,
-                vec![SendMessage(
-                    ServerMessage::RequestVoteReply {
-                        term: current_term,
-                        vote_granted: should_vote,
-                    },
-                    Destination::To(source_id),
-                )],
-            )
-        };
 
         if term < core.current_term {
-            return construct_vote(false);
+            return core.construct_vote(false, source_id);
         }
 
         match core.voted_for(term) {
             Some(voted_for) => {
                 self.election_timeout_remaining = core.election_timeout;
-                construct_vote(candidate_id == *voted_for)
+                core.construct_vote(candidate_id == *voted_for, source_id)
             }
             // We haven't voted for anyone in this term, so we're going to check to see if our log is at l
 
@@ -91,7 +57,7 @@ impl<K, V> RaftState<K, V> for Follower {
             None => {
                 let (voter_last_log_index, voter_last_log_term) = core.log.last_log_info();
 
-                // so "at least as update to date" means that the term must be greater (which i know from the above that it is )
+                // so "at least as update to date" means that the term must be greate, or if the terms are the same then the log index should be later
                 let should_vote = candidate_last_log_term > voter_last_log_term
                     || (candidate_last_log_term == voter_last_log_term
                         && candidate_last_log_index >= voter_last_log_index);
@@ -106,7 +72,7 @@ impl<K, V> RaftState<K, V> for Follower {
                 }
 
                 // Cast your vote
-                construct_vote(should_vote)
+                core.construct_vote(should_vote, source_id)
             }
         }
     }
@@ -120,6 +86,6 @@ impl<K, V> RaftState<K, V> for Follower {
     ) -> Transition<K, V> {
         // I can certainly get a request vote reply but have alreday transitioned to being a follower of another leader
         // Gotta figure out what im doing in
-        todo!()
+        (None, vec![])
     }
 }

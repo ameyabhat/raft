@@ -8,6 +8,9 @@ pub enum Destination {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LogEntry<K, V> {
+    // There's an option here b/c raft includes a notion of a
+    // No-op entry on reads.
+    // TODO: when you implement reads, make sure to come back to this and send a no-op in candidate recv vote
     Data(Option<Data<K, V>>),
     ConfChange,
 }
@@ -44,6 +47,10 @@ pub enum ServerMessage<K, V> {
         entries: Vec<(u32, LogEntry<K, V>)>,
         leader_commit: u32,
     },
+    AppendEntriesReply {
+        term: u32,
+        success: bool,
+    },
 }
 
 impl<K, V> ServerMessage<K, V> {
@@ -52,6 +59,16 @@ impl<K, V> ServerMessage<K, V> {
             ServerMessage::RequestVote { term, .. } => *term,
             ServerMessage::RequestVoteReply { term, .. } => *term,
             ServerMessage::AppendEntries { term, .. } => *term,
+            ServerMessage::AppendEntriesReply { term, .. } => *term,
+        }
+    }
+
+    pub fn leader(&self) -> Option<u32> {
+        match self {
+            ServerMessage::RequestVote { .. }
+            | ServerMessage::RequestVoteReply { .. }
+            | ServerMessage::AppendEntriesReply { .. } => None,
+            ServerMessage::AppendEntries { leader_id, .. } => Some(*leader_id),
         }
     }
 }
