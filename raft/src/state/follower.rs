@@ -54,14 +54,15 @@ impl<K, V> RaftState<K, V> for Follower {
         }
         // if follower hasn't already voted for someone,
         //  and if the last log index and last log term is at least as long as the request we've received
+        let current_term = core.current_term;
         let construct_vote = |should_vote: bool| {
             (
                 // No state change required b/c I'm in follower mode anyway
                 None,
                 vec![SendMessage(
                     ServerMessage::RequestVoteReply {
-                        term: core.current_term,
-                        vote_granted: false,
+                        term: current_term,
+                        vote_granted: should_vote,
                     },
                     Destination::To(source_id),
                 )],
@@ -73,7 +74,10 @@ impl<K, V> RaftState<K, V> for Follower {
         }
 
         match core.voted_for(term) {
-            Some(voted_for) => construct_vote(candidate_id == *voted_for),
+            Some(voted_for) => {
+                self.election_timeout_remaining = core.election_timeout;
+                construct_vote(candidate_id == *voted_for)
+            }
             // We haven't voted for anyone in this term, so we're going to check to see if our log is at l
 
             /*
@@ -91,6 +95,16 @@ impl<K, V> RaftState<K, V> for Follower {
                 let should_vote = candidate_last_log_term >= voter_last_log_term
                     && candidate_last_log_index >= voter_last_log_index;
 
+                // If you should vote
+                if should_vote {
+                    // Record that you've cast your vote
+                    core.vote_for(term, candidate_id);
+
+                    // Reset your election timer so you don't cast a competing vote
+                    self.election_timeout_remaining = core.election_timeout;
+                }
+
+                // Cast your vote
                 construct_vote(should_vote)
             }
         }
