@@ -69,8 +69,19 @@ pub struct Core<K, V> {
     pub voting_history: BTreeMap<u32, u32>,
     // Map from term to machines that have voted for this machine in that term
     // This could probably go inside the candidate state, and be just a hashset, but I minorly like having the history to inspect here
-    pub voted_for_history: BTreeMap<u32, HashSet<u32>>,
+    pub votes_from_history: BTreeMap<u32, HashSet<u32>>,
     pub log: Log<K, V>,
+}
+
+impl<K, V> Core<K, V> {
+    // Who has this candidate voted for in the given term? If any
+    pub fn voted_for(&self, term: u32) -> Option<&u32> {
+        self.voting_history.get(&term)
+    }
+
+    pub fn vote_for(&mut self, term: u32, replica_id: u32) -> Option<u32> {
+        self.voting_history.insert(term, replica_id)
+    }
 }
 
 #[derive(Debug)]
@@ -118,7 +129,7 @@ impl<K, V> Node<K, V> {
             election_timeout,
             heartbeat_timeout,
             voting_history: BTreeMap::new(),
-            voted_for_history: BTreeMap::new(),
+            votes_from_history: BTreeMap::new(),
             log: Log {
                 log: Vec::new(),
                 commit_index: 0,
@@ -135,33 +146,45 @@ impl<K, V> Node<K, V> {
     pub fn next(&mut self, e: EventIn<K, V>) -> Vec<EventOut<K, V>> {
         let (next_state, actions) = match e {
             EventIn::Tick => self.state.role().tick(&mut self.core),
-            EventIn::ServerMessage(source_id, server_message) => match server_message {
-                ServerMessage::RequestVote {
-                    term,
-                    candidate_id,
-                    last_log_index,
-                    last_log_term,
-                } => self.state.role().handle_request_vote(
-                    &mut self.core,
-                    source_id,
-                    term,
-                    candidate_id,
-                    last_log_index,
-                    last_log_term,
-                ),
-                ServerMessage::RequestVoteReply { term, vote_granted } => self
-                    .state
-                    .role()
-                    .handle_request_vote_reply(&mut self.core, source_id, term, vote_granted),
-                ServerMessage::AppendEntries {
-                    term,
-                    leader_id,
-                    prev_log_index,
-                    prev_log_term,
-                    entries,
-                    leader_commit,
-                } => todo!(),
-            },
+            EventIn::ServerMessage(source_id, server_message) => {
+                if server_message.term() > self.core.current_term {
+                    // we need to convert to follower state in this case
+                    self.core.current_term = server_message.term();
+                    if !matches!(self.state, ReplicaState::Follower(_)) {
+                        self.state = ReplicaState::Follower(crate::state::Follower {
+                            election_timeout_remaining: self.core.election_timeout,
+                        })
+                    }
+                }
+
+                match server_message {
+                    ServerMessage::RequestVote {
+                        term,
+                        candidate_id,
+                        last_log_index,
+                        last_log_term,
+                    } => self.state.role().handle_request_vote(
+                        &mut self.core,
+                        source_id,
+                        term,
+                        candidate_id,
+                        last_log_index,
+                        last_log_term,
+                    ),
+                    ServerMessage::RequestVoteReply { term, vote_granted } => self
+                        .state
+                        .role()
+                        .handle_request_vote_reply(&mut self.core, source_id, term, vote_granted),
+                    ServerMessage::AppendEntries {
+                        term,
+                        leader_id,
+                        prev_log_index,
+                        prev_log_term,
+                        entries,
+                        leader_commit,
+                    } => todo!(),
+                }
+            }
             EventIn::ClientMessage(_client_message) => todo!(),
         };
 

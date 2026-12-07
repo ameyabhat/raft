@@ -9,6 +9,7 @@ pub struct Candidate {
 
 impl<K, V> RaftState<K, V> for Candidate {
     fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
+        // tick in candidate state is just seeing if it should start another election or not
         todo!()
     }
 
@@ -21,6 +22,7 @@ impl<K, V> RaftState<K, V> for Candidate {
         last_log_index: u32,
         last_log_term: u32,
     ) -> Transition<K, V> {
+        // If the canddiate receeievs a request vote that has a higher log index and a later term,
         todo!()
     }
 

@@ -46,16 +46,21 @@ pub enum ServerMessage<K, V> {
     },
 }
 
+impl<K, V> ServerMessage<K, V> {
+    pub fn term(&self) -> u32 {
+        match self {
+            ServerMessage::RequestVote { term, .. } => *term,
+            ServerMessage::RequestVoteReply { term, .. } => *term,
+            ServerMessage::AppendEntries { term, .. } => *term,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum ClientMessage<K, V> {
     Put(K, V),
     Read(K),
 }
-
-//  enum CommitResponse {
-//      Ok,
-//      Fail,
-//  }
 
 #[derive(Debug)]
 pub enum EventIn<K, V> {
