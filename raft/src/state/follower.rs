@@ -92,8 +92,9 @@ impl<K, V> RaftState<K, V> for Follower {
                 let (voter_last_log_index, voter_last_log_term) = core.log.last_log_info();
 
                 // so "at least as update to date" means that the term must be greater (which i know from the above that it is )
-                let should_vote = candidate_last_log_term >= voter_last_log_term
-                    && candidate_last_log_index >= voter_last_log_index;
+                let should_vote = candidate_last_log_term > voter_last_log_term
+                    || (candidate_last_log_term == voter_last_log_term
+                        && candidate_last_log_index >= voter_last_log_index);
 
                 // If you should vote
                 if should_vote {
