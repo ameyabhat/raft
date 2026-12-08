@@ -39,4 +39,16 @@ impl<K, V> RaftState<K, V> for Leader {
     ) -> Transition<K, V> {
         (None, vec![])
     }
+
+    fn handle_append_entries(
+        &mut self,
+        term: u32,
+        leader_id: u32,
+        prev_log_index: u32,
+        prev_log_term: u32,
+        entries: Vec<(u32, crate::LogEntry<K, V>)>,
+        leader_commit: u32,
+    ) -> Transition<K, V> {
+        todo!()
+    }
 }

@@ -99,7 +99,7 @@ impl<K, V> Core<K, V> {
         let votes_in_term = ballot_box.len();
         let required_for_quorum = (self.peers.len() / 2) + 1;
 
-        votes_in_term > required_for_quorum
+        votes_in_term >= required_for_quorum
     }
 
     pub fn construct_vote(&mut self, should_vote: bool, to: u32) -> Transition<K, V> {
@@ -242,6 +242,7 @@ impl<K, V> Node<K, V> {
                         .state
                         .role()
                         .handle_request_vote_reply(&mut self.core, source_id, term, vote_granted),
+
                     ServerMessage::AppendEntries {
                         term,
                         leader_id,
@@ -250,6 +251,7 @@ impl<K, V> Node<K, V> {
                         entries,
                         leader_commit,
                     } => todo!(),
+                    ServerMessage::AppendEntriesReply { term, success } => todo!(),
                 }
             }
             EventIn::ClientMessage(_client_message) => todo!(),

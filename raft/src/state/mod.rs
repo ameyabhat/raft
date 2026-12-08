@@ -10,6 +10,7 @@ pub use leader::Leader;
 
 use crate::messages::EventOut;
 use crate::raft::Core;
+use crate::LogEntry;
 
 pub(crate) type Transition<K, V> = (Option<ReplicaState>, Vec<EventOut<K, V>>);
 pub(crate) trait RaftState<K, V> {
@@ -29,6 +30,15 @@ pub(crate) trait RaftState<K, V> {
         source_id: u32,
         term: u32,
         vote_granted: bool,
+    ) -> Transition<K, V>;
+    fn handle_append_entries(
+        &mut self,
+        term: u32,
+        leader_id: u32,
+        prev_log_index: u32,
+        prev_log_term: u32,
+        entries: Vec<(u32, LogEntry<K, V>)>,
+        leader_commit: u32,
     ) -> Transition<K, V>;
 }
 
