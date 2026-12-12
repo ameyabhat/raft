@@ -61,13 +61,34 @@ impl<K, V> Log<K, V> {
     }
 }
 
+/// Source of election timeouts. Injected so the core stays deterministic:
+/// tests pass a scripted sequence, a simulator can wrap a seeded RNG.
+/// Panics when exhausted.
+pub struct ElectionTimeouts(Box<dyn Iterator<Item = u32>>);
+
+impl ElectionTimeouts {
+    pub fn new(it: impl Iterator<Item = u32> + 'static) -> Self {
+        ElectionTimeouts(Box::new(it))
+    }
+
+    pub fn next(&mut self) -> u32 {
+        self.0.next().expect("election timeout iterator exhausted")
+    }
+}
+
+impl std::fmt::Debug for ElectionTimeouts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ElectionTimeouts(..)")
+    }
+}
+
 #[derive(Debug)]
 pub struct Core<K, V> {
     pub id: u32,
     pub current_term: u32,
     pub peers: Vec<u32>,
     pub heartbeat_timeout: u32,
-    pub election_timeout: u32,
+    pub election_timeouts: ElectionTimeouts,
     // Map from term to machine that this replica voted for
     pub voting_history: BTreeMap<u32, u32>,
     // Map from term to machines that have voted for this machine in that term
@@ -77,9 +98,13 @@ pub struct Core<K, V> {
 }
 
 impl<K, V> Core<K, V> {
+    pub fn next_election_timeout(&mut self) -> u32 {
+        self.election_timeouts.next()
+    }
+
     // Who has this candidate voted for in the given term? If any
-    pub fn voted_for(&self, term: u32) -> Option<&u32> {
-        self.voting_history.get(&term)
+    pub fn voted_for(&self, term: u32) -> Option<u32> {
+        self.voting_history.get(&term).copied()
     }
 
     pub fn vote_for(&mut self, term: u32, replica_id: u32) -> Option<u32> {
@@ -130,7 +155,7 @@ impl<K, V> Core<K, V> {
         let (last_log_index, last_log_term) = self.log.last_log_info();
 
         (
-            Some(ReplicaState::candidate(self.election_timeout)),
+            Some(ReplicaState::candidate(self.next_election_timeout())),
             vec![EventOut::SendMessage(
                 ServerMessage::RequestVote {
                     term: self.current_term,
@@ -181,12 +206,17 @@ pub struct Node<K, V> {
 }
 
 impl<K, V> Node<K, V> {
-    pub fn new(id: u32, peers: Vec<u32>, election_timeout: u32, heartbeat_timeout: u32) -> Self {
-        let core: Core<K, V> = Core {
+    pub fn new(
+        id: u32,
+        peers: Vec<u32>,
+        election_timeouts: impl Iterator<Item = u32> + 'static,
+        heartbeat_timeout: u32,
+    ) -> Self {
+        let mut core: Core<K, V> = Core {
             id,
             current_term: 0,
             peers,
-            election_timeout,
+            election_timeouts: ElectionTimeouts::new(election_timeouts),
             heartbeat_timeout,
             voting_history: BTreeMap::new(),
             votes_from_history: BTreeMap::new(),
@@ -198,7 +228,7 @@ impl<K, V> Node<K, V> {
         };
 
         Node {
-            state: ReplicaState::follower(election_timeout),
+            state: ReplicaState::follower(core.next_election_timeout()),
             core,
         }
     }
@@ -214,7 +244,7 @@ impl<K, V> Node<K, V> {
                     match &self.state {
                         ReplicaState::Leader(_) | ReplicaState::Candidate(_) => {
                             self.state = ReplicaState::follower_with_leader(
-                                self.core.election_timeout,
+                                self.core.next_election_timeout(),
                                 server_message.leader(),
                             );
                         }
@@ -253,12 +283,24 @@ impl<K, V> Node<K, V> {
                         prev_log_term,
                         entries,
                         leader_commit,
-                    } => todo!(),
+                    } => self.state.role().handle_append_entries(
+                        &mut self.core,
+                        term,
+                        leader_id,
+                        prev_log_index,
+                        prev_log_term,
+                        entries,
+                        leader_commit,
+                    ),
                     ServerMessage::AppendEntriesReply {
                         term,
                         success,
                         match_index,
-                    } => todo!(),
+                    } => {
+                        self.state
+                            .role()
+                            .handle_append_entries_reply(&mut self.core, term, success)
+                    }
                 }
             }
             EventIn::ClientMessage(_client_message) => todo!(),
@@ -280,7 +322,7 @@ mod tests {
 
     #[test]
     fn test_tick() {
-        let mut n: Node<String, u32> = Node::new(0, vec![], 15, 1);
+        let mut n: Node<String, u32> = Node::new(0, vec![], std::iter::repeat(15), 1);
         n.state = ReplicaState::follower(10);
 
         n.next(EventIn::Tick);

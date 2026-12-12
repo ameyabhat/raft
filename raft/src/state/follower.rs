@@ -42,8 +42,8 @@ impl<K, V> RaftState<K, V> for Follower {
 
         match core.voted_for(term) {
             Some(voted_for) => {
-                self.election_timeout_remaining = core.election_timeout;
-                core.construct_vote(candidate_id == *voted_for, source_id)
+                // I've already voted for someone in this term, so i don't need to reset my election timeout
+                core.construct_vote(candidate_id == voted_for, source_id)
             }
             // We haven't voted for anyone in this term, so we're going to check to see if our log is at l
 
@@ -69,7 +69,7 @@ impl<K, V> RaftState<K, V> for Follower {
                     core.vote_for(term, candidate_id);
 
                     // Reset your election timer so you don't cast a competing vote
-                    self.election_timeout_remaining = core.election_timeout;
+                    self.election_timeout_remaining = core.next_election_timeout();
                 }
 
                 // Cast your vote
@@ -126,7 +126,7 @@ impl<K, V> RaftState<K, V> for Follower {
             // I think for heartbeats this is sufficient?
             (
                 Some(ReplicaState::follower_with_leader(
-                    core.election_timeout,
+                    core.next_election_timeout(),
                     Some(leader_id),
                 )),
                 vec![SendMessage(

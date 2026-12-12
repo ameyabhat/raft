@@ -7,7 +7,8 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub struct NodeSetup {
     pub id: u32,
-    pub election_timeout: u32,
+    /// Cycled, so `[5]` means a fixed timeout of 5.
+    pub election_timeouts: Vec<u32>,
     pub heartbeat_timeout: u32,
 }
 
@@ -22,7 +23,7 @@ impl NodeSetup {
         Node::new(
             self.id,
             peers,
-            self.election_timeout,
+            self.election_timeouts.clone().into_iter().cycle(),
             self.heartbeat_timeout,
         )
     }

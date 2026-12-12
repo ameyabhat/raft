@@ -46,8 +46,15 @@ fn check_state(node: &Node, expected: &str) -> Option<String> {
     (actual != expected).then(|| format!("state: expected {expected}, got {actual}"))
 }
 
-fn check_vote_history(_node: &Node, _expected: &[(u32, u32)]) -> Option<String> {
-    Some("vote_history: Node has no vote_history field yet".to_string())
+fn check_vote_history(node: &Node, expected: &[(u32, u32)]) -> Option<String> {
+    let actual: Vec<(u32, u32)> = node
+        .core
+        .voting_history
+        .iter()
+        .map(|(&term, &voted_for)| (term, voted_for))
+        .collect();
+    (actual != expected)
+        .then(|| format!("vote_history: expected {expected:?}, got {actual:?}"))
 }
 
 fn state_name(state: &ReplicaState) -> &'static str {

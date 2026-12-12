@@ -108,7 +108,7 @@ impl<K, V> RaftState<K, V> for Candidate {
             // I think for heartbeats this is sufficient?
             (
                 Some(ReplicaState::follower_with_leader(
-                    core.election_timeout,
+                    core.next_election_timeout(),
                     Some(leader_id),
                 )),
                 vec![SendMessage(
