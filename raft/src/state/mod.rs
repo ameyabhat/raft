@@ -33,12 +33,19 @@ pub(crate) trait RaftState<K, V> {
     ) -> Transition<K, V>;
     fn handle_append_entries(
         &mut self,
+        core: &mut Core<K, V>,
         term: u32,
         leader_id: u32,
         prev_log_index: u32,
         prev_log_term: u32,
         entries: Vec<(u32, LogEntry<K, V>)>,
         leader_commit: u32,
+    ) -> Transition<K, V>;
+    fn handle_append_entries_reply(
+        &mut self,
+        core: &mut Core<K, V>,
+        term: u32,
+        success: bool,
     ) -> Transition<K, V>;
 }
 

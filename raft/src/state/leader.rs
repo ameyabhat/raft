@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::{RaftState, Transition};
-use crate::raft::Core;
+use crate::{raft::Core, Destination, EventOut::SendMessage, ServerMessage};
 
 #[allow(dead_code)] // not wired up yet
 #[derive(Debug, Clone)]
@@ -15,7 +15,28 @@ pub struct Leader {
 
 impl<K, V> RaftState<K, V> for Leader {
     fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
-        todo!()
+        self.heartbeat_timeout_remaining -= 1;
+
+        // If its heartbeat time, send one
+        if self.heartbeat_timeout_remaining == 0 {
+            self.heartbeat_timeout_remaining = core.heartbeat_timeout;
+            (
+                None,
+                vec![SendMessage(
+                    ServerMessage::AppendEntries {
+                        term: core.current_term,
+                        leader_id: core.id,
+                        prev_log_index: 0,
+                        prev_log_term: 0,
+                        entries: vec![],
+                        leader_commit: 0,
+                    },
+                    Destination::All,
+                )],
+            )
+        } else {
+            (None, vec![])
+        }
     }
 
     fn handle_request_vote(
@@ -42,6 +63,7 @@ impl<K, V> RaftState<K, V> for Leader {
 
     fn handle_append_entries(
         &mut self,
+        core: &mut Core<K, V>,
         term: u32,
         leader_id: u32,
         prev_log_index: u32,
@@ -49,6 +71,34 @@ impl<K, V> RaftState<K, V> for Leader {
         entries: Vec<(u32, crate::LogEntry<K, V>)>,
         leader_commit: u32,
     ) -> Transition<K, V> {
-        todo!()
+        // stale message
+        if term < core.current_term {
+            (
+                None,
+                vec![SendMessage(
+                    ServerMessage::AppendEntriesReply {
+                        term: core.current_term,
+                        success: false,
+                        match_index: None,
+                    },
+                    Destination::To(leader_id),
+                )],
+            )
+        } else if term == core.current_term {
+            panic!("AAHHHH only one leader property violated!!!")
+        } else {
+            panic!("Hmm we really shouldn't be in this state - switching to a follower upon seeing a higher term should be handled at the top of next()")
+        }
+    }
+
+    fn handle_append_entries_reply(
+        &mut self,
+        core: &mut Core<K, V>,
+        term: u32,
+        success: bool,
+    ) -> Transition<K, V> {
+        // Hmmmmm what to do what to do
+        // I don't think there's anything i need to do here right?
+        (None, vec![])
     }
 }

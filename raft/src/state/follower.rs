@@ -2,6 +2,7 @@ use super::{RaftState, Transition};
 use crate::messages::{Destination, ServerMessage};
 use crate::raft::Core;
 use crate::EventOut::SendMessage;
+use crate::ReplicaState;
 
 #[derive(Debug, Clone)]
 pub struct Follower {
@@ -89,8 +90,19 @@ impl<K, V> RaftState<K, V> for Follower {
         (None, vec![])
     }
 
+    fn handle_append_entries_reply(
+        &mut self,
+        core: &mut Core<K, V>,
+        term: u32,
+        success: bool,
+    ) -> Transition<K, V> {
+        // This can get an append entries reply from an old term, so its going to be a no-op
+        (None, vec![])
+    }
+
     fn handle_append_entries(
         &mut self,
+        core: &mut Core<K, V>,
         term: u32,
         leader_id: u32,
         prev_log_index: u32,
@@ -98,6 +110,34 @@ impl<K, V> RaftState<K, V> for Follower {
         entries: Vec<(u32, crate::LogEntry<K, V>)>,
         leader_commit: u32,
     ) -> Transition<K, V> {
-        todo!()
+        if term < core.current_term {
+            (
+                None,
+                vec![SendMessage(
+                    ServerMessage::AppendEntriesReply {
+                        term: core.current_term,
+                        success: false,
+                        match_index: None,
+                    },
+                    Destination::To(leader_id),
+                )],
+            )
+        } else {
+            // I think for heartbeats this is sufficient?
+            (
+                Some(ReplicaState::follower_with_leader(
+                    core.election_timeout,
+                    Some(leader_id),
+                )),
+                vec![SendMessage(
+                    ServerMessage::AppendEntriesReply {
+                        term: core.current_term,
+                        success: true,
+                        match_index: Some(0),
+                    },
+                    Destination::To(leader_id),
+                )],
+            )
+        }
     }
 }

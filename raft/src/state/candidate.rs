@@ -1,6 +1,7 @@
 use super::{RaftState, Transition};
 use crate::{
     raft::Core,
+    state::Follower,
     Destination,
     EventOut::{self, SendMessage},
     ReplicaState, ServerMessage,
@@ -28,10 +29,10 @@ impl<K, V> RaftState<K, V> for Candidate {
         &mut self,
         core: &mut Core<K, V>,
         source_id: u32,
-        term: u32,
-        candidate_id: u32,
-        last_log_index: u32,
-        last_log_term: u32,
+        _term: u32,
+        _candidate_id: u32,
+        _last_log_index: u32,
+        _last_log_term: u32,
     ) -> Transition<K, V> {
         core.construct_vote(false, source_id)
     }
@@ -57,7 +58,7 @@ impl<K, V> RaftState<K, V> for Candidate {
 
         core.vote_from(term, source_id);
 
-        if core.sufficient_votes(term) {
+        if core.sufficient_votes_in_current_term() {
             let (last_log_index, last_log_term) = core.log.last_log_info();
             (
                 Some(ReplicaState::leader(core.heartbeat_timeout)),
@@ -69,6 +70,7 @@ impl<K, V> RaftState<K, V> for Candidate {
                         prev_log_term: last_log_term,
                         // TODO: leaving this as an empty vec for now,
                         // but i need to replace this with a no-op message before we implement reads
+                        // That is, a leader should send a no-op instead of a heartbeat so that it can append an entry to its followers logs from its newest term
                         entries: vec![],
                         leader_commit: core.log.commit_index,
                     },
@@ -82,6 +84,7 @@ impl<K, V> RaftState<K, V> for Candidate {
 
     fn handle_append_entries(
         &mut self,
+        core: &mut Core<K, V>,
         term: u32,
         leader_id: u32,
         prev_log_index: u32,
@@ -89,6 +92,44 @@ impl<K, V> RaftState<K, V> for Candidate {
         entries: Vec<(u32, crate::LogEntry<K, V>)>,
         leader_commit: u32,
     ) -> Transition<K, V> {
-        todo!()
+        if term < core.current_term {
+            (
+                None,
+                vec![SendMessage(
+                    ServerMessage::AppendEntriesReply {
+                        term: core.current_term,
+                        success: false,
+                        match_index: None,
+                    },
+                    Destination::To(leader_id),
+                )],
+            )
+        } else {
+            // I think for heartbeats this is sufficient?
+            (
+                Some(ReplicaState::follower_with_leader(
+                    core.election_timeout,
+                    Some(leader_id),
+                )),
+                vec![SendMessage(
+                    ServerMessage::AppendEntriesReply {
+                        term: core.current_term,
+                        success: true,
+                        match_index: Some(0),
+                    },
+                    Destination::To(leader_id),
+                )],
+            )
+        }
+    }
+
+    fn handle_append_entries_reply(
+        &mut self,
+        core: &mut Core<K, V>,
+        term: u32,
+        success: bool,
+    ) -> Transition<K, V> {
+        // This can get an append entries reply from an old term, so its going to be a no-op
+        (None, vec![])
     }
 }

@@ -93,11 +93,14 @@ impl<K, V> Core<K, V> {
             .insert(replica_id);
     }
 
-    pub fn sufficient_votes(&mut self, term: u32) -> bool {
-        let ballot_box = self.votes_from_history.entry(term).or_default();
+    pub fn sufficient_votes_in_current_term(&mut self) -> bool {
+        let ballot_box = self
+            .votes_from_history
+            .entry(self.current_term)
+            .or_default();
 
         let votes_in_term = ballot_box.len();
-        let required_for_quorum = (self.peers.len() / 2) + 1;
+        let required_for_quorum = self.peers.len().div_ceil(2) + 1;
 
         votes_in_term >= required_for_quorum
     }
@@ -251,7 +254,11 @@ impl<K, V> Node<K, V> {
                         entries,
                         leader_commit,
                     } => todo!(),
-                    ServerMessage::AppendEntriesReply { term, success } => todo!(),
+                    ServerMessage::AppendEntriesReply {
+                        term,
+                        success,
+                        match_index,
+                    } => todo!(),
                 }
             }
             EventIn::ClientMessage(_client_message) => todo!(),
