@@ -52,9 +52,12 @@ impl Driver {
 
         for (from, event) in &produced {
             match event {
-                EventOut::SendMessage(msg, dst) => {
+                EventOut::SendServerMessage(msg, dst) => {
                     self.in_flight.push((*from, msg.clone(), dst.clone()))
                 }
+                // Responses to clients aren't routed between nodes; they're
+                // still in what `step()` returns for callers to inspect.
+                EventOut::ClientOut(_) => {}
             }
         }
 

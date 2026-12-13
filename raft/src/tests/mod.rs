@@ -26,7 +26,7 @@ fn from(src: u32, msg: ServerMessage<String, u32>) -> EventIn<String, u32> {
 }
 
 fn send(msg: ServerMessage<String, u32>, dst: Destination) -> EventOut<String, u32> {
-    EventOut::SendMessage(msg, dst)
+    EventOut::SendServerMessage(msg, dst)
 }
 
 fn request_vote(
@@ -61,7 +61,7 @@ fn heartbeat(term: u32, leader_id: u32) -> ServerMessage<String, u32> {
 /// Appends entries with the given terms to the node's log.
 fn set_log(n: &mut N, terms: &[u32]) {
     for &t in terms {
-        n.core.log.log.push((t, LogEntry::Data(None)));
+        n.core.log.log.push((t, LogEntry::NoOp));
     }
 }
 

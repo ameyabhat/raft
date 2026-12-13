@@ -1,7 +1,8 @@
+use crate::messages::{Key, Value};
 use std::collections::BTreeMap;
 
 use super::{RaftState, Transition};
-use crate::{raft::Core, Destination, EventOut::SendMessage, ServerMessage};
+use crate::{raft::Core, Destination, EventOut::SendServerMessage, LogEntry::Put, ServerMessage};
 
 #[allow(dead_code)] // not wired up yet
 #[derive(Debug, Clone)]
@@ -12,8 +13,41 @@ pub struct Leader {
     pub(crate) match_index: BTreeMap<u32, u32>,
     pub(crate) heartbeat_timeout_remaining: u32,
 }
+impl Leader {
+    fn construct_append_entry<K: Key, V: Value>(
+        &self,
+        core: &Core<K, V>,
+        p: u32,
+    ) -> ServerMessage<K, V> {
+        // wooo time to construct an append entry
+        // for a single peer, I want to send them all the messages from their next index to the end
+        // worth being slightly careful about indexing here - inclusive index?
+        // Next index is the next index TO send! so through the end
 
-impl<K, V> RaftState<K, V> for Leader {
+        let next_index = self
+            .next_index
+            .get(&p)
+            .expect("There needs to be a peer entry in the next index");
+
+        let (prev_log_index, prev_log_term) = core.log.prev_log_info(*next_index);
+
+        // Ok now i need to actually get the entries
+        let entries = &core.log.log[(next_index - 1) as usize..];
+
+        ServerMessage::AppendEntries {
+            term: core.current_term,
+            leader_id: core.id,
+            prev_log_index,
+            prev_log_term,
+            entries: entries.to_vec(),
+            leader_commit: core.log.commit_index,
+        }
+    }
+}
+
+impl<K: Key, V: Value> RaftState<K, V> for Leader {
+    // This tick really should do a lot more than just send a heartbeat. TODO: come back to this
+    // It should just be replicating messages to the followers. If there are followers behind on the next index, it should send
     fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
         self.heartbeat_timeout_remaining -= 1;
 
@@ -22,7 +56,7 @@ impl<K, V> RaftState<K, V> for Leader {
             self.heartbeat_timeout_remaining = core.heartbeat_timeout;
             (
                 None,
-                vec![SendMessage(
+                vec![SendServerMessage(
                     ServerMessage::AppendEntries {
                         term: core.current_term,
                         leader_id: core.id,
@@ -75,7 +109,7 @@ impl<K, V> RaftState<K, V> for Leader {
         if term < core.current_term {
             (
                 None,
-                vec![SendMessage(
+                vec![SendServerMessage(
                     ServerMessage::AppendEntriesReply {
                         term: core.current_term,
                         success: false,
@@ -100,5 +134,29 @@ impl<K, V> RaftState<K, V> for Leader {
         // Hmmmmm what to do what to do
         // I don't think there's anything i need to do here right?
         (None, vec![])
+    }
+
+    fn put(
+        &mut self,
+        core: &mut Core<K, V>,
+        key: K,
+        value: V,
+        message_id: u128,
+    ) -> Transition<K, V> {
+        // If i receive a put, i should add it to my log!
+        let _ = core.log.append(&mut vec![(
+            core.current_term,
+            Put(message_id, (key, value)),
+        )]);
+
+        // Now i need to tell all my friends about it! I need to send them append entries based on how far behind i think they are
+        let append_entries = core
+            .peers
+            .iter()
+            // This is a function that constructs the apprporiate append entries from
+            .map(|p| SendServerMessage(self.construct_append_entry(core, *p), Destination::To(*p)))
+            .collect();
+
+        (None, append_entries)
     }
 }

@@ -1,7 +1,10 @@
 use super::{RaftState, Transition};
+use crate::messages::ClientOut::Redirect;
 use crate::messages::{Destination, ServerMessage};
+use crate::messages::{Key, Value};
 use crate::raft::Core;
-use crate::EventOut::SendMessage;
+use crate::EventIn::ClientIn;
+use crate::EventOut::{ClientOut, SendServerMessage};
 use crate::ReplicaState;
 
 #[derive(Debug, Clone)]
@@ -10,7 +13,7 @@ pub struct Follower {
     pub(crate) leader_id: Option<u32>,
 }
 
-impl<K, V> RaftState<K, V> for Follower {
+impl<K: Key, V: Value> RaftState<K, V> for Follower {
     fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
         self.election_timeout_remaining -= 1;
 
@@ -113,7 +116,7 @@ impl<K, V> RaftState<K, V> for Follower {
         if term < core.current_term {
             (
                 None,
-                vec![SendMessage(
+                vec![SendServerMessage(
                     ServerMessage::AppendEntriesReply {
                         term: core.current_term,
                         success: false,
@@ -129,7 +132,7 @@ impl<K, V> RaftState<K, V> for Follower {
                     core.next_election_timeout(),
                     Some(leader_id),
                 )),
-                vec![SendMessage(
+                vec![SendServerMessage(
                     ServerMessage::AppendEntriesReply {
                         term: core.current_term,
                         success: true,
@@ -139,5 +142,15 @@ impl<K, V> RaftState<K, V> for Follower {
                 )],
             )
         }
+    }
+
+    fn put(
+        &mut self,
+        core: &mut Core<K, V>,
+        key: K,
+        value: V,
+        message_id: u128,
+    ) -> Transition<K, V> {
+        (None, vec![ClientOut(Redirect(self.leader_id))])
     }
 }

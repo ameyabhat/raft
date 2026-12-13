@@ -36,7 +36,7 @@ fn candidate_steps_down_on_same_term_append_entries() {
     assert_eq!(follower_timer(&n), 9);
     assert!(matches!(
         out.as_slice(),
-        [EventOut::SendMessage(
+        [EventOut::SendServerMessage(
             ServerMessage::AppendEntriesReply {
                 term: 2,
                 success: true,
@@ -58,7 +58,7 @@ fn follower_adopts_leader_and_resets_timer_on_append_entries() {
     assert_eq!(follower_timer(&n), 9);
     assert!(matches!(
         out.as_slice(),
-        [EventOut::SendMessage(
+        [EventOut::SendServerMessage(
             ServerMessage::AppendEntriesReply {
                 term: 2,
                 success: true,

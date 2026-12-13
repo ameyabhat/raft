@@ -1,3 +1,4 @@
+use crate::messages::{Key, Value};
 /*
 Ok what am I doing here
 
@@ -57,6 +58,25 @@ impl<K, V> Log<K, V> {
         match self.log.last() {
             Some((term, _)) => (self.log.len() as u32, *term),
             None => (0, 0),
+        }
+    }
+
+    // last log index, last log term
+    pub fn append(&mut self, entries: &mut Vec<(u32, LogEntry<K, V>)>) -> (u32, u32) {
+        self.log.append(entries);
+        self.last_log_info()
+    }
+
+    // This is the next index im planning on sending to someone
+    // log index, log term
+    pub fn prev_log_info(&self, next_index: u32) -> (u32, u32) {
+        // first index in the log is 1
+        if next_index == 1 {
+            (0, 0)
+        } else {
+            // -2 b/c the log is 1 indexed, but I'm indexing as if im 0 indexed
+            let (prev_term, _) = self.log[(next_index - 2) as usize];
+            (next_index - 1, prev_term)
         }
     }
 }
@@ -134,7 +154,7 @@ impl<K, V> Core<K, V> {
         (
             // No state change required b/c I'm in follower mode anyway
             None,
-            vec![EventOut::SendMessage(
+            vec![EventOut::SendServerMessage(
                 ServerMessage::RequestVoteReply {
                     term: self.current_term,
                     vote_granted: should_vote,
@@ -156,7 +176,7 @@ impl<K, V> Core<K, V> {
 
         (
             Some(ReplicaState::candidate(self.next_election_timeout())),
-            vec![EventOut::SendMessage(
+            vec![EventOut::SendServerMessage(
                 ServerMessage::RequestVote {
                     term: self.current_term,
                     candidate_id: self.id,
@@ -205,7 +225,7 @@ pub struct Node<K, V> {
     */
 }
 
-impl<K, V> Node<K, V> {
+impl<K: Key, V: Value> Node<K, V> {
     pub fn new(
         id: u32,
         peers: Vec<u32>,
@@ -236,74 +256,11 @@ impl<K, V> Node<K, V> {
     pub fn next(&mut self, e: EventIn<K, V>) -> Vec<EventOut<K, V>> {
         let (next_state, actions) = match e {
             EventIn::Tick => self.state.role().tick(&mut self.core),
-            EventIn::ServerMessage(source_id, server_message) => {
-                if server_message.term() > self.core.current_term {
-                    // we need to convert to follower state in this case
-                    self.core.current_term = server_message.term();
-
-                    match &self.state {
-                        ReplicaState::Leader(_) | ReplicaState::Candidate(_) => {
-                            self.state = ReplicaState::follower_with_leader(
-                                self.core.next_election_timeout(),
-                                server_message.leader(),
-                            );
-                        }
-                        ReplicaState::Follower(follower) => {
-                            self.state = ReplicaState::follower_with_leader(
-                                follower.election_timeout_remaining,
-                                server_message.leader(),
-                            );
-                        }
-                    }
-                }
-
-                match server_message {
-                    ServerMessage::RequestVote {
-                        term,
-                        candidate_id,
-                        last_log_index,
-                        last_log_term,
-                    } => self.state.role().handle_request_vote(
-                        &mut self.core,
-                        source_id,
-                        term,
-                        candidate_id,
-                        last_log_index,
-                        last_log_term,
-                    ),
-                    ServerMessage::RequestVoteReply { term, vote_granted } => self
-                        .state
-                        .role()
-                        .handle_request_vote_reply(&mut self.core, source_id, term, vote_granted),
-
-                    ServerMessage::AppendEntries {
-                        term,
-                        leader_id,
-                        prev_log_index,
-                        prev_log_term,
-                        entries,
-                        leader_commit,
-                    } => self.state.role().handle_append_entries(
-                        &mut self.core,
-                        term,
-                        leader_id,
-                        prev_log_index,
-                        prev_log_term,
-                        entries,
-                        leader_commit,
-                    ),
-                    ServerMessage::AppendEntriesReply {
-                        term,
-                        success,
-                        match_index,
-                    } => {
-                        self.state
-                            .role()
-                            .handle_append_entries_reply(&mut self.core, term, success)
-                    }
-                }
-            }
-            EventIn::ClientMessage(_client_message) => todo!(),
+            EventIn::ServerMessage(source, message) => self.handle_server_message(source, message),
+            EventIn::ClientIn(message) => match message {
+                crate::ClientIn::Put(key, value) => todo!(),
+                crate::ClientIn::Read(key) => todo!(),
+            },
         };
 
         if let Some(state) = next_state {
@@ -312,26 +269,75 @@ impl<K, V> Node<K, V> {
 
         actions
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::Follower;
-    use std::vec;
+    fn handle_server_message(
+        &mut self,
+        source_id: u32,
+        server_message: ServerMessage<K, V>,
+    ) -> Transition<K, V> {
+        if server_message.term() > self.core.current_term {
+            // we need to convert to follower state in this case
+            self.core.current_term = server_message.term();
 
-    #[test]
-    fn test_tick() {
-        let mut n: Node<String, u32> = Node::new(0, vec![], std::iter::repeat(15), 1);
-        n.state = ReplicaState::follower(10);
+            match &self.state {
+                ReplicaState::Leader(_) | ReplicaState::Candidate(_) => {
+                    self.state = ReplicaState::follower_with_leader(
+                        self.core.next_election_timeout(),
+                        server_message.leader(),
+                    );
+                }
+                ReplicaState::Follower(follower) => {
+                    self.state = ReplicaState::follower_with_leader(
+                        follower.election_timeout_remaining,
+                        server_message.leader(),
+                    );
+                }
+            }
+        }
 
-        n.next(EventIn::Tick);
-        assert!(matches!(
-            n.state,
-            ReplicaState::Follower(Follower {
-                election_timeout_remaining: 9,
-                leader_id: None
-            })
-        ));
+        match server_message {
+            ServerMessage::RequestVote {
+                term,
+                candidate_id,
+                last_log_index,
+                last_log_term,
+            } => self.state.role().handle_request_vote(
+                &mut self.core,
+                source_id,
+                term,
+                candidate_id,
+                last_log_index,
+                last_log_term,
+            ),
+            ServerMessage::RequestVoteReply { term, vote_granted } => self
+                .state
+                .role()
+                .handle_request_vote_reply(&mut self.core, source_id, term, vote_granted),
+
+            ServerMessage::AppendEntries {
+                term,
+                leader_id,
+                prev_log_index,
+                prev_log_term,
+                entries,
+                leader_commit,
+            } => self.state.role().handle_append_entries(
+                &mut self.core,
+                term,
+                leader_id,
+                prev_log_index,
+                prev_log_term,
+                entries,
+                leader_commit,
+            ),
+            ServerMessage::AppendEntriesReply {
+                term,
+                success,
+                match_index,
+            } => self
+                .state
+                .role()
+                .handle_append_entries_reply(&mut self.core, term, success),
+        }
     }
 }

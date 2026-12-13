@@ -1,9 +1,11 @@
 use super::{RaftState, Transition};
+use crate::messages::{Key, Value};
 use crate::{
+    messages::ClientOut::Redirect,
     raft::Core,
     state::Follower,
     Destination,
-    EventOut::{self, SendMessage},
+    EventOut::{self, ClientOut, SendServerMessage},
     ReplicaState, ServerMessage,
 };
 
@@ -13,7 +15,7 @@ pub struct Candidate {
     pub(crate) election_timeout_remaining: u32,
 }
 
-impl<K, V> RaftState<K, V> for Candidate {
+impl<K: Key, V: Value> RaftState<K, V> for Candidate {
     fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
         // All i need to do here is restart the election if the timer runs out
         self.election_timeout_remaining -= 1;
@@ -62,7 +64,7 @@ impl<K, V> RaftState<K, V> for Candidate {
             let (last_log_index, last_log_term) = core.log.last_log_info();
             (
                 Some(ReplicaState::leader(core.heartbeat_timeout)),
-                vec![SendMessage(
+                vec![SendServerMessage(
                     ServerMessage::AppendEntries {
                         term: core.current_term,
                         leader_id: core.id,
@@ -95,7 +97,7 @@ impl<K, V> RaftState<K, V> for Candidate {
         if term < core.current_term {
             (
                 None,
-                vec![SendMessage(
+                vec![SendServerMessage(
                     ServerMessage::AppendEntriesReply {
                         term: core.current_term,
                         success: false,
@@ -111,7 +113,7 @@ impl<K, V> RaftState<K, V> for Candidate {
                     core.next_election_timeout(),
                     Some(leader_id),
                 )),
-                vec![SendMessage(
+                vec![SendServerMessage(
                     ServerMessage::AppendEntriesReply {
                         term: core.current_term,
                         success: true,
@@ -131,5 +133,15 @@ impl<K, V> RaftState<K, V> for Candidate {
     ) -> Transition<K, V> {
         // This can get an append entries reply from an old term, so its going to be a no-op
         (None, vec![])
+    }
+
+    fn put(
+        &mut self,
+        core: &mut Core<K, V>,
+        key: K,
+        value: V,
+        message_id: u128,
+    ) -> Transition<K, V> {
+        (None, vec![ClientOut(Redirect(None))])
     }
 }

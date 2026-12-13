@@ -1,3 +1,4 @@
+use crate::messages::{Key, Value};
 mod candidate;
 mod follower;
 mod leader;
@@ -47,6 +48,14 @@ pub(crate) trait RaftState<K, V> {
         term: u32,
         success: bool,
     ) -> Transition<K, V>;
+
+    fn put(
+        &mut self,
+        core: &mut Core<K, V>,
+        key: K,
+        value: V,
+        message_id: u128,
+    ) -> Transition<K, V>;
 }
 
 #[derive(Debug, Clone)]
@@ -78,14 +87,27 @@ impl ReplicaState {
     }
 
     pub fn leader(heartbeat_timeout: u32) -> Self {
+        // TODO: this needs to take in a core and then also initialize the next and match index correctly
         ReplicaState::Leader(Leader {
             heartbeat_timeout_remaining: heartbeat_timeout,
+            // What should i init next index and match index at?
+            // My guess is that next index should get initialized by assuming that every replica has all the entries that I have
+            // The reason that I think this makes sense is b/c I can recover by just backing off on the next index
+            // So i init to last log index + 1
             next_index: BTreeMap::new(),
+            // Conversely, I think this makes sense to initialize w/ all peers at 0
             match_index: BTreeMap::new(),
+            /*
+            paper agrees w/ me
+            nextIndex[] for each server, index of the next log entry to send to that server (initialized to leader  last log index + 1)
+            matchIndex[] for each server, index of highest log entry
+            known to be replicated on server
+            (initialized to 0, increases monotonically)
+             */
         })
     }
 
-    pub(crate) fn role<K, V>(&mut self) -> &mut dyn RaftState<K, V> {
+    pub(crate) fn role<K: Key, V: Value>(&mut self) -> &mut dyn RaftState<K, V> {
         match self {
             ReplicaState::Leader(leader) => leader,
             ReplicaState::Follower(follower) => follower,
