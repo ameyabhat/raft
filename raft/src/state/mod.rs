@@ -86,7 +86,7 @@ impl ReplicaState {
         })
     }
 
-    pub fn leader(heartbeat_timeout: u32) -> Self {
+    pub fn leader(heartbeat_timeout: u32, last_log_index: u32, peers: &[u32]) -> Self {
         // TODO: this needs to take in a core and then also initialize the next and match index correctly
         ReplicaState::Leader(Leader {
             heartbeat_timeout_remaining: heartbeat_timeout,
@@ -94,9 +94,9 @@ impl ReplicaState {
             // My guess is that next index should get initialized by assuming that every replica has all the entries that I have
             // The reason that I think this makes sense is b/c I can recover by just backing off on the next index
             // So i init to last log index + 1
-            next_index: BTreeMap::new(),
+            next_index: peers.iter().map(|p| (*p, last_log_index + 1)).collect(),
             // Conversely, I think this makes sense to initialize w/ all peers at 0
-            match_index: BTreeMap::new(),
+            match_index: peers.iter().map(|p| (*p, 0)).collect(),
             /*
             paper agrees w/ me
             nextIndex[] for each server, index of the next log entry to send to that server (initialized to leader  last log index + 1)

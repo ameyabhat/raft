@@ -63,7 +63,11 @@ impl<K: Key, V: Value> RaftState<K, V> for Candidate {
         if core.sufficient_votes_in_current_term() {
             let (last_log_index, last_log_term) = core.log.last_log_info();
             (
-                Some(ReplicaState::leader(core.heartbeat_timeout)),
+                Some(ReplicaState::leader(
+                    core.heartbeat_timeout,
+                    last_log_index,
+                    &core.peers,
+                )),
                 vec![SendServerMessage(
                     ServerMessage::AppendEntries {
                         term: core.current_term,
