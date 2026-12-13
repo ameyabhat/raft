@@ -144,7 +144,7 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
         message_id: u128,
     ) -> Transition<K, V> {
         // If i receive a put, i should add it to my log!
-        let _ = core.log.append(&mut vec![(
+        let (last_log_index, last_log_term) = core.log.append(&mut vec![(
             core.current_term,
             Put(message_id, (key, value)),
         )]);
@@ -155,6 +155,13 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
             .iter()
             // This is a function that constructs the apprporiate append entries from
             .map(|p| SendServerMessage(self.construct_append_entry(core, *p), Destination::To(*p)))
+            .collect();
+
+        // All of my next indexes should now be the last log index + 1 b/c i just sent them everything i have
+        self.next_index = core
+            .peers
+            .iter()
+            .map(|p| (*p, last_log_index + 1))
             .collect();
 
         (None, append_entries)
