@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn leader_sends_heartbeat_when_timer_expires() {
     let mut n = node(1, &[1, 2, 3], &[10], 2);
-    n.state = ReplicaState::leader(2);
+    make_leader(&mut n, 2);
     n.core.current_term = 1;
 
     let first = n.next(EventIn::Tick);
@@ -19,7 +19,7 @@ fn leader_sends_heartbeat_when_timer_expires() {
 fn leader_rejects_request_vote_at_equal_or_lower_term() {
     for term in [1, 2] {
         let mut n = node(1, &[1, 2, 3], &[10], 2);
-        n.state = ReplicaState::leader(2);
+        make_leader(&mut n, 2);
         n.core.current_term = 2;
 
         let out = n.next(from(3, request_vote(term, 3, 0, 0)));
@@ -32,7 +32,7 @@ fn leader_rejects_request_vote_at_equal_or_lower_term() {
 #[test]
 fn leader_steps_down_on_higher_term_request_vote() {
     let mut n = node(1, &[1, 2, 3], &[10, 9, 4], 2);
-    n.state = ReplicaState::leader(2);
+    make_leader(&mut n, 2);
     n.core.current_term = 2;
 
     n.next(from(3, request_vote(3, 3, 0, 0)));
@@ -44,7 +44,7 @@ fn leader_steps_down_on_higher_term_request_vote() {
 #[test]
 fn leader_steps_down_on_higher_term_append_entries() {
     let mut n = node(1, &[1, 2, 3], &[10, 9, 4], 2);
-    n.state = ReplicaState::leader(2);
+    make_leader(&mut n, 2);
     n.core.current_term = 2;
 
     n.next(from(3, heartbeat(3, 3)));

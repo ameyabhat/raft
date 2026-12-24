@@ -65,6 +65,13 @@ fn set_log(n: &mut N, terms: &[u32]) {
     }
 }
 
+/// Makes `n` a leader the way winning an election would: next_index set past
+/// its last entry, match_index at 0.
+fn make_leader(n: &mut N, heartbeat: u32) {
+    let (last_log_index, _) = n.core.log.last_log_info();
+    n.state = ReplicaState::leader(heartbeat, last_log_index, &n.core.peers);
+}
+
 fn follower_timer(n: &N) -> u32 {
     match &n.state {
         ReplicaState::Follower(f) => f.election_timeout_remaining,

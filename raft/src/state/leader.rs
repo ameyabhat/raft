@@ -144,7 +144,7 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
         message_id: u128,
     ) -> Transition<K, V> {
         // If i receive a put, i should add it to my log!
-        let (last_log_index, last_log_term) = core.log.append(&mut vec![(
+        let (last_log_index, _) = core.log.append(&mut vec![(
             core.current_term,
             Put(message_id, (key, value)),
         )]);
@@ -163,6 +163,10 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
             .iter()
             .map(|p| (*p, last_log_index + 1))
             .collect();
+
+        // Now i need to implement append entry handling and backoff in the case that we don't match
+        // I also need t implement overriding
+        // And i think that's basically all the edge cases?
 
         (None, append_entries)
     }
