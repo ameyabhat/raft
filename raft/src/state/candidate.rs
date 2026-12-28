@@ -98,35 +98,14 @@ impl<K: Key, V: Value> RaftState<K, V> for Candidate {
         entries: Vec<(u32, crate::LogEntry<K, V>)>,
         leader_commit: u32,
     ) -> Transition<K, V> {
-        if term < core.current_term {
-            (
-                None,
-                vec![SendServerMessage(
-                    ServerMessage::AppendEntriesReply {
-                        term: core.current_term,
-                        success: false,
-                        match_index: None,
-                    },
-                    Destination::To(leader_id),
-                )],
-            )
-        } else {
-            // I think for heartbeats this is sufficient?
-            (
-                Some(ReplicaState::follower_with_leader(
-                    core.next_election_timeout(),
-                    Some(leader_id),
-                )),
-                vec![SendServerMessage(
-                    ServerMessage::AppendEntriesReply {
-                        term: core.current_term,
-                        success: true,
-                        match_index: Some(0),
-                    },
-                    Destination::To(leader_id),
-                )],
-            )
-        }
+        core.append_entries(
+            term,
+            leader_id,
+            prev_log_index,
+            prev_log_term,
+            entries,
+            leader_commit,
+        )
     }
 
     fn handle_append_entries_reply(

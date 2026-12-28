@@ -1,4 +1,7 @@
-use crate::messages::{Key, Value};
+use crate::{
+    messages::{Key, Value},
+    EventOut,
+};
 use std::collections::BTreeMap;
 
 use super::{RaftState, Transition};
@@ -23,7 +26,7 @@ impl Leader {
     fn construct_append_entry<K: Key, V: Value>(
         &self,
         core: &Core<K, V>,
-        p: u32,
+        peer_id: u32,
     ) -> ServerMessage<K, V> {
         // wooo time to construct an append entry
         // for a single peer, I want to send them all the messages from their next index to the end
@@ -32,7 +35,7 @@ impl Leader {
 
         let next_index = self
             .next_index
-            .get(&p)
+            .get(&peer_id)
             .expect("There needs to be a peer entry in the next index");
 
         let (prev_log_index, prev_log_term) = core.log.prev_log_info(*next_index);
@@ -49,6 +52,17 @@ impl Leader {
             leader_commit: core.log.commit_index,
         }
     }
+
+    fn construct_all_append_entries<K: Key, V: Value>(
+        &self,
+        core: &Core<K, V>,
+    ) -> Vec<EventOut<K, V>> {
+        core.peers
+            .iter()
+            // This is a function that constructs the apprporiate append entries from
+            .map(|p| SendServerMessage(self.construct_append_entry(core, *p), Destination::To(*p)))
+            .collect()
+    }
 }
 
 impl<K: Key, V: Value> RaftState<K, V> for Leader {
@@ -59,25 +73,14 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
         self.heartbeat_timeout_remaining -= 1;
 
         // If its heartbeat time, send one
-        if self.heartbeat_timeout_remaining == 0 {
+        let sends = if self.heartbeat_timeout_remaining == 0 {
             self.heartbeat_timeout_remaining = core.heartbeat_timeout;
-            (
-                None,
-                vec![SendServerMessage(
-                    ServerMessage::AppendEntries {
-                        term: core.current_term,
-                        leader_id: core.id,
-                        prev_log_index: 0,
-                        prev_log_term: 0,
-                        entries: vec![],
-                        leader_commit: 0,
-                    },
-                    Destination::All,
-                )],
-            )
+            self.construct_all_append_entries(core)
         } else {
-            (None, vec![])
-        }
+            vec![]
+        };
+
+        (None, sends)
     }
 
     fn handle_request_vote(
@@ -140,6 +143,7 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
     ) -> Transition<K, V> {
         // Hmmmmm what to do what to do
         // I don't think there's anything i need to do here right?
+        // Ok certainly there are things to do here
         (None, vec![])
     }
 
@@ -151,26 +155,16 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
         message_id: u128,
     ) -> Transition<K, V> {
         // If i receive a put, i should add it to my log!
-        let (last_log_index, _) = core.log.append(&mut vec![(
-            core.current_term,
-            Put(message_id, (key, value)),
-        )]);
+        let (last_log_index, _) = core
+            .log
+            .append(vec![(core.current_term, Put(message_id, (key, value)))]);
 
         // The last log index is the 1 indexed location of what i just wrote. I'm adding it to pending puts so that when commits happen, i know who to respond to
         self.pending_puts.insert(last_log_index, message_id);
 
+        // Reset my heartbeat timeout now that I'm sending a message
+        self.heartbeat_timeout_remaining = core.heartbeat_timeout;
         // Now i need to tell all my friends about it! I need to send them append entries based on how far behind i think they are
-        let append_entries = core
-            .peers
-            .iter()
-            // This is a function that constructs the apprporiate append entries from
-            .map(|p| SendServerMessage(self.construct_append_entry(core, *p), Destination::To(*p)))
-            .collect();
-
-        // Now i need to implement append entry handling and backoff in the case that we don't match
-        // I also need t implement overriding
-        // And i think that's basically all the edge cases?
-
-        (None, append_entries)
+        (None, self.construct_all_append_entries(core))
     }
 }

@@ -11,7 +11,14 @@ fn leader_sends_heartbeat_when_timer_expires() {
     assert_eq!(leader_timer(&n), 1);
 
     let second = n.next(EventIn::Tick);
-    assert_eq!(second, vec![send(heartbeat(1, 1), Destination::All)]);
+    // Empty log, so each peer gets an empty AppendEntries with prev (0, 0).
+    assert_eq!(
+        second,
+        vec![
+            send(heartbeat(1, 1), Destination::To(2)),
+            send(heartbeat(1, 1), Destination::To(3)),
+        ]
+    );
     assert_eq!(leader_timer(&n), 2, "timer resets after sending");
 }
 

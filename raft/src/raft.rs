@@ -62,8 +62,8 @@ impl<K, V> Log<K, V> {
     }
 
     // last log index, last log term
-    pub fn append(&mut self, entries: &mut Vec<(u32, LogEntry<K, V>)>) -> (u32, u32) {
-        self.log.append(entries);
+    pub fn append(&mut self, entries: Vec<(u32, LogEntry<K, V>)>) -> (u32, u32) {
+        self.log.extend(entries);
         self.last_log_info()
     }
 
@@ -78,6 +78,25 @@ impl<K, V> Log<K, V> {
             let (prev_term, _) = self.log[(next_index - 2) as usize];
             (next_index - 1, prev_term)
         }
+    }
+
+    // This only sends back the term
+    pub fn term_at(&self, index: u32) -> Option<u32> {
+        if index == 0 {
+            Some(0)
+        } else {
+            self.log.get((index - 1) as usize).map(|(term, _)| *term)
+        }
+    }
+
+    pub fn overwrite_inclusive(
+        &mut self,
+        entries: Vec<(u32, LogEntry<K, V>)>,
+        index: u32,
+    ) -> (u32, u32) {
+        // This is a 1 indexed index
+        self.log.truncate((index - 1) as usize);
+        self.append(entries)
     }
 }
 
@@ -195,6 +214,105 @@ impl<K, V> Core<K, V> {
                 },
                 Destination::All,
             )],
+        )
+    }
+
+    pub fn extend_log(
+        &mut self,
+        leader_id: u32,
+        prev_log_index: u32,
+        prev_log_term: u32,
+        entries: Vec<(u32, LogEntry<K, V>)>,
+        leader_commit: u32,
+    ) -> Vec<EventOut<K, V>> {
+        /*
+                1. Reply false if term < currentTerm (§5.1) (done above)
+        2. Reply false if log doesn’t contain an entry at prevLogIndex
+        whose term matches prevLogTerm (§5.3)
+        3. If an existing entry conflicts with a new one (same index
+        but different terms), delete the existing entry and all that
+        follow it (§5.3)
+        4. Append any new entries not already in the log
+        5. If leaderCommit > commitIndex, set commitIndex =
+        min(leaderCommit, index of last new entry)
+                 */
+        match self.log.term_at(prev_log_index) {
+            Some(term) if term == prev_log_term => {
+                let len = entries.len();
+                for (i, (sender_entry_term, _)) in entries.iter().enumerate() {
+                    let relative_log_index = prev_log_index + 1 + i as u32;
+                    match self.log.term_at(relative_log_index) {
+                        Some(receiver_entry_term) if *sender_entry_term == receiver_entry_term => {
+                            continue
+                        }
+                        Some(_) | None => {
+                            self.log.overwrite_inclusive(entries, relative_log_index);
+                            break;
+                        }
+                    }
+                }
+
+                if leader_commit > self.log.commit_index {
+                    let (last_log_index, _) = self.log.last_log_info();
+                    self.log.commit_index = std::cmp::min(leader_commit, last_log_index);
+                }
+
+                vec![EventOut::SendServerMessage(
+                    ServerMessage::AppendEntriesReply {
+                        term: self.current_term,
+                        success: true,
+                        match_index: Some(prev_log_index + len as u32),
+                    },
+                    Destination::To(leader_id),
+                )]
+            }
+            Some(_) | None => vec![EventOut::SendServerMessage(
+                ServerMessage::AppendEntriesReply {
+                    term: self.current_term,
+                    success: false,
+                    match_index: None,
+                },
+                Destination::To(leader_id),
+            )],
+        }
+    }
+
+    pub fn append_entries(
+        &mut self,
+        term: u32,
+        leader_id: u32,
+        prev_log_index: u32,
+        prev_log_term: u32,
+        entries: Vec<(u32, LogEntry<K, V>)>,
+        leader_commit: u32,
+    ) -> Transition<K, V> {
+        if term < self.current_term {
+            return (
+                None,
+                vec![EventOut::SendServerMessage(
+                    ServerMessage::AppendEntriesReply {
+                        term: self.current_term,
+                        success: false,
+                        match_index: None,
+                    },
+                    Destination::To(leader_id),
+                )],
+            );
+        }
+
+        (
+            // I'm doing this b/c a follower might adopt a new leader
+            Some(ReplicaState::follower_with_leader(
+                self.next_election_timeout(),
+                Some(leader_id),
+            )),
+            self.extend_log(
+                leader_id,
+                prev_log_index,
+                prev_log_term,
+                entries,
+                leader_commit,
+            ),
         )
     }
 }
