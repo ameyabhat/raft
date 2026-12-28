@@ -167,13 +167,6 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
             .map(|p| SendServerMessage(self.construct_append_entry(core, *p), Destination::To(*p)))
             .collect();
 
-        // All of my next indexes should now be the last log index + 1 b/c i just sent them everything i have
-        self.next_index = core
-            .peers
-            .iter()
-            .map(|p| (*p, last_log_index + 1))
-            .collect();
-
         // Now i need to implement append entry handling and backoff in the case that we don't match
         // I also need t implement overriding
         // And i think that's basically all the edge cases?
