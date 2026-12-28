@@ -146,6 +146,6 @@ impl<K: Key, V: Value> RaftState<K, V> for Candidate {
         value: V,
         message_id: u128,
     ) -> Transition<K, V> {
-        (None, vec![ClientOut(Redirect(None))])
+        (None, vec![ClientOut(message_id, Redirect(None))])
     }
 }

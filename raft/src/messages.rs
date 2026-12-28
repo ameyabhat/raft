@@ -101,13 +101,14 @@ pub enum EventIn<K, V> {
     Tick,
     // Source server, message
     ServerMessage(u32, ServerMessage<K, V>),
-    ClientIn(ClientIn<K, V>),
+    ClientIn(u128, ClientIn<K, V>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EventOut<K, V> {
     SendServerMessage(ServerMessage<K, V>, Destination),
-    ClientOut(ClientOut<V>),
+    // first element is who you're responding to
+    ClientOut(u128, ClientOut<V>),
     // CommitData,
     // CommitResponse(CommitResponse),
     // // Unclear about this one ^ Basically the way I expect this to work is that

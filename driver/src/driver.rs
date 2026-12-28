@@ -57,7 +57,7 @@ impl Driver {
                 }
                 // Responses to clients aren't routed between nodes; they're
                 // still in what `step()` returns for callers to inspect.
-                EventOut::ClientOut(_) => {}
+                EventOut::ClientOut(..) => {}
             }
         }
 

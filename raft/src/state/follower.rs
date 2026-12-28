@@ -3,7 +3,6 @@ use crate::messages::ClientOut::Redirect;
 use crate::messages::{Destination, ServerMessage};
 use crate::messages::{Key, Value};
 use crate::raft::Core;
-use crate::EventIn::ClientIn;
 use crate::EventOut::{ClientOut, SendServerMessage};
 use crate::ReplicaState;
 
@@ -48,7 +47,7 @@ impl<K: Key, V: Value> RaftState<K, V> for Follower {
                 // I've already voted for someone in this term, so i don't need to reset my election timeout
                 core.construct_vote(candidate_id == voted_for, source_id)
             }
-            // We haven't voted for anyone in this term, so we're going to check to see if our log is at l
+            // We haven't voted for anyone in this term, so we're going to check to see if our log is at least as up to date
 
             /*
                  Raft determines which of two logs is more up-to-date
@@ -151,6 +150,6 @@ impl<K: Key, V: Value> RaftState<K, V> for Follower {
         value: V,
         message_id: u128,
     ) -> Transition<K, V> {
-        (None, vec![ClientOut(Redirect(self.leader_id))])
+        (None, vec![ClientOut(message_id, Redirect(self.leader_id))])
     }
 }

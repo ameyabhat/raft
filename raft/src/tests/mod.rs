@@ -1,7 +1,7 @@
 //! Unit tests for a single node: build it, feed it events through `next`,
 //! and check the returned events plus the resulting state.
 
-use crate::messages::{Destination, EventIn, EventOut, LogEntry, ServerMessage};
+use crate::messages::{ClientIn, Destination, EventIn, EventOut, LogEntry, ServerMessage};
 use crate::raft::Node;
 use crate::state::ReplicaState;
 
@@ -11,6 +11,7 @@ mod append_entries;
 mod candidate;
 mod follower;
 mod leader;
+mod put;
 
 // ---------- helpers ----------
 
@@ -45,6 +46,10 @@ fn request_vote(
 
 fn vote_reply(term: u32, vote_granted: bool) -> ServerMessage<String, u32> {
     ServerMessage::RequestVoteReply { term, vote_granted }
+}
+
+fn put(id: u128, key: &str, value: u32) -> EventIn<String, u32> {
+    EventIn::ClientIn(id, ClientIn::Put(key.to_string(), value))
 }
 
 fn heartbeat(term: u32, leader_id: u32) -> ServerMessage<String, u32> {

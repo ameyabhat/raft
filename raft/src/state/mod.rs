@@ -97,6 +97,7 @@ impl ReplicaState {
             next_index: peers.iter().map(|p| (*p, last_log_index + 1)).collect(),
             // Conversely, I think this makes sense to initialize w/ all peers at 0
             match_index: peers.iter().map(|p| (*p, 0)).collect(),
+            pending_puts: BTreeMap::new(),
             /*
             paper agrees w/ me
             nextIndex[] for each server, index of the next log entry to send to that server (initialized to leader  last log index + 1)

@@ -70,7 +70,7 @@ impl<K, V> Log<K, V> {
     // This is the next index im planning on sending to someone
     // log index, log term
     pub fn prev_log_info(&self, next_index: u32) -> (u32, u32) {
-        // first index in the log is 1
+        // first index in the log is 1, so if the next index is 1, then you're talking about an empty log
         if next_index == 1 {
             (0, 0)
         } else {
@@ -103,6 +103,16 @@ impl std::fmt::Debug for ElectionTimeouts {
 }
 
 #[derive(Debug)]
+// Ok what am I thinking about
+// 1. puts need to get responded to by the leader - puts get responded to when they're committed. Which means that until they're committed, i need to hold on to client responses.
+//    How do i tell what's committed? Obviously by the commit index. which means i need the leader to store something that maps client requests to log indices.
+//    More accurately - I should easily be able to find all client requests that have been recorded below a certain client index. What's a data structure that does this?
+//    A binary tree? tbh could also just use a btree map - actually an excellent data structure for this.  ok nice, decided. I need a btree map of entries
+//   What happens if a leader doesn't respond? A new leader will get elected, and then that leader will try to commit. Storage is handled separately, and that's where the idempotency component is built.
+//   basically then my commit to storage also carries the idempotency key of the request. requests that have already been applied will not be applied again
+//    Is it possible for something that's been applied to be applied again?  Hmm let me think
+//      - i mean i guess if the client sends me the same request twice idk - the log will just append it. I don't think there are other casess though
+//  Ok im not worrying about idempotency anymore, but im still doing the btreemap thing
 pub struct Core<K, V> {
     pub id: u32,
     pub current_term: u32,
@@ -257,8 +267,10 @@ impl<K: Key, V: Value> Node<K, V> {
         let (next_state, actions) = match e {
             EventIn::Tick => self.state.role().tick(&mut self.core),
             EventIn::ServerMessage(source, message) => self.handle_server_message(source, message),
-            EventIn::ClientIn(message) => match message {
-                crate::ClientIn::Put(key, value) => todo!(),
+            EventIn::ClientIn(id, message) => match message {
+                crate::ClientIn::Put(key, value) => {
+                    self.state.role().put(&mut self.core, key, value, id)
+                }
                 crate::ClientIn::Read(key) => todo!(),
             },
         };
