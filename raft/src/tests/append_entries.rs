@@ -15,7 +15,7 @@ fn stale_append_entries_is_rejected_with_current_term() {
                 ServerMessage::AppendEntriesReply {
                     term: 3,
                     success: false,
-                    match_index: None,
+                    index: 0,
                 },
                 Destination::To(2)
             )]

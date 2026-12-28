@@ -58,7 +58,7 @@ pub enum ServerMessage<K, V> {
     AppendEntriesReply {
         term: u32,
         success: bool,
-        match_index: Option<u32>,
+        index: u32,
     },
 }
 

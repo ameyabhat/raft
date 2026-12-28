@@ -45,8 +45,10 @@ pub(crate) trait RaftState<K, V> {
     fn handle_append_entries_reply(
         &mut self,
         core: &mut Core<K, V>,
+        from: u32,
         term: u32,
         success: bool,
+        index: u32,
     ) -> Transition<K, V>;
 
     fn put(

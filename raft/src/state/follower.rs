@@ -95,8 +95,10 @@ impl<K: Key, V: Value> RaftState<K, V> for Follower {
     fn handle_append_entries_reply(
         &mut self,
         core: &mut Core<K, V>,
+        from: u32,
         term: u32,
         success: bool,
+        match_index: u32,
     ) -> Transition<K, V> {
         // This can get an append entries reply from an old term, so its going to be a no-op
         (None, vec![])

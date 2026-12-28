@@ -146,7 +146,7 @@ pub struct Core<K, V> {
     pub log: Log<K, V>,
 }
 
-impl<K, V> Core<K, V> {
+impl<K: Key, V: Value> Core<K, V> {
     pub fn next_election_timeout(&mut self) -> u32 {
         self.election_timeouts.next()
     }
@@ -246,22 +246,24 @@ impl<K, V> Core<K, V> {
                             continue
                         }
                         Some(_) | None => {
-                            self.log.overwrite_inclusive(entries, relative_log_index);
+                            self.log
+                                .overwrite_inclusive(entries[i..].to_vec(), relative_log_index);
                             break;
                         }
                     }
                 }
 
                 if leader_commit > self.log.commit_index {
-                    let (last_log_index, _) = self.log.last_log_info();
-                    self.log.commit_index = std::cmp::min(leader_commit, last_log_index);
+                    self.log.commit_index =
+                    	// index of the last NEW entry! not last entry in the log!
+                        std::cmp::min(leader_commit, prev_log_index + len as u32);
                 }
 
                 vec![EventOut::SendServerMessage(
                     ServerMessage::AppendEntriesReply {
                         term: self.current_term,
                         success: true,
-                        match_index: Some(prev_log_index + len as u32),
+                        index: prev_log_index + len as u32,
                     },
                     Destination::To(leader_id),
                 )]
@@ -270,7 +272,7 @@ impl<K, V> Core<K, V> {
                 ServerMessage::AppendEntriesReply {
                     term: self.current_term,
                     success: false,
-                    match_index: None,
+                    index: prev_log_index,
                 },
                 Destination::To(leader_id),
             )],
@@ -293,7 +295,7 @@ impl<K, V> Core<K, V> {
                     ServerMessage::AppendEntriesReply {
                         term: self.current_term,
                         success: false,
-                        match_index: None,
+                        index: prev_log_index,
                     },
                     Destination::To(leader_id),
                 )],
@@ -301,7 +303,7 @@ impl<K, V> Core<K, V> {
         }
 
         (
-            // I'm doing this b/c a follower might adopt a new leader
+            // I'm doing this b/c a follower might adopt a new leader. also randomizing election timeouts on each emssages is fine
             Some(ReplicaState::follower_with_leader(
                 self.next_election_timeout(),
                 Some(leader_id),
@@ -463,11 +465,14 @@ impl<K: Key, V: Value> Node<K, V> {
             ServerMessage::AppendEntriesReply {
                 term,
                 success,
+                index: match_index,
+            } => self.state.role().handle_append_entries_reply(
+                &mut self.core,
+                source_id,
+                term,
+                success,
                 match_index,
-            } => self
-                .state
-                .role()
-                .handle_append_entries_reply(&mut self.core, term, success),
+            ),
         }
     }
 }

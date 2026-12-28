@@ -66,9 +66,7 @@ impl Leader {
 }
 
 impl<K: Key, V: Value> RaftState<K, V> for Leader {
-    // This tick really should do a lot more than just send a heartbeat. TODO: come back to this
-    // It should just be replicating messages to the followers. If there are followers behind on the next index, it should send
-    // later ameya: I don't know if this is true or not ^ I think this whole thing can be event driven, its not clear to me that there are gaps that need to be filled by the tick
+    // heartbeats replicate things that haven't been replciated yet!
     fn tick(&mut self, core: &mut Core<K, V>) -> Transition<K, V> {
         self.heartbeat_timeout_remaining -= 1;
 
@@ -123,7 +121,7 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
                     ServerMessage::AppendEntriesReply {
                         term: core.current_term,
                         success: false,
-                        match_index: None,
+                        index: prev_log_index,
                     },
                     Destination::To(leader_id),
                 )],
@@ -138,13 +136,58 @@ impl<K: Key, V: Value> RaftState<K, V> for Leader {
     fn handle_append_entries_reply(
         &mut self,
         core: &mut Core<K, V>,
+        from: u32,
         term: u32,
         success: bool,
+        index: u32,
     ) -> Transition<K, V> {
-        // Hmmmmm what to do what to do
-        // I don't think there's anything i need to do here right?
-        // Ok certainly there are things to do here
-        (None, vec![])
+        let stored_match_idx = self
+            .match_index
+            .get_mut(&from)
+            .expect("There needs to be a peer entry in the match index");
+
+        if index <= *stored_match_idx {
+            return (None, vec![]);
+        }
+
+        if success {
+            /*
+            If successful: update nextIndex and matchIndex for
+                    follower (§5.3)
+
+                    • If there exists an N such that N > commitIndex, a majority
+                    of matchIndex[i] ≥ N, and log[N].term == currentTerm:
+                    set commitIndex = N (§5.3, §5.4).
+                         */
+            *stored_match_idx = std::cmp::max(index, *stored_match_idx);
+
+            let next_index = self
+                .next_index
+                .get_mut(&from)
+                .expect("There needs to be a peer entry in the next index");
+
+            *next_index = *stored_match_idx + 1;
+
+            // if i commit entries, then im also going to respond to all of my callers
+            (None, vec![])
+        } else {
+            let next_index = self
+                .next_index
+                .get_mut(&from)
+                .expect("There needs to be a peer entry in the next index");
+
+            if index < *next_index {
+                *next_index -= 1;
+            }
+
+            (
+                None,
+                vec![SendServerMessage(
+                    self.construct_append_entry(core, from),
+                    Destination::To(from),
+                )],
+            )
+        }
     }
 
     fn put(
