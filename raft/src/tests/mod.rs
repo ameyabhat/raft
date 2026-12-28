@@ -98,6 +98,14 @@ fn candidate_timer(n: &N) -> u32 {
     }
 }
 
+/// The leader state, for tests that set up or inspect leader fields.
+fn leader_mut(n: &mut N) -> &mut crate::state::Leader {
+    match &mut n.state {
+        ReplicaState::Leader(l) => l,
+        other => panic!("expected leader, got {other:?}"),
+    }
+}
+
 fn leader_timer(n: &N) -> u32 {
     match &n.state {
         ReplicaState::Leader(l) => l.heartbeat_timeout_remaining,
